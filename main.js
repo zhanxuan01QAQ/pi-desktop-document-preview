@@ -7,11 +7,11 @@
  *  1. onRendererCall("openPreview")：接收渲染层（含任务总览插件的跨插件事件）请求，
  *     在右侧工作面板打开本插件的「文档预览」视图（views/preview.html）。
  *  2. onPanelInvoke(...)：为预览视图提供工作区文档的只读数据：
+ *     - 工作区可预览文件列表（ovsPreview.list，视图内直接浏览、点击即预览）
  *     - 元信息、文本、图片、表格分页解析（xlsx/csv/tsv，解析器移植自 agy-powertools，MIT）
  *     - 文件字节分块（给 PDF.js / docx-preview）
  *     - 可选：本机安装了 LibreOffice 时，把 Word 等文档后台转成临时 PDF（按文件版本缓存，不改原文件），
  *       失败/未安装时视图回退 docx-preview
- *  3. 简单命令队列：让预览视图的「打开文件管理器」按钮可由本插件渲染层在宿主窗口中执行。
  *
  * 所有工作区文件读取都经由宿主 pi.fs.*（受 manifest.fs 的 read scope 约束）；临时 PDF 只写入系统临时目录。
  */
@@ -25,28 +25,12 @@ const { pathToFileURL } = require("node:url");
 
 const office = require("./lib/office-parse.cjs");
 
-const PREVIEW_VIEW_ID = "preview";
+const PREVIEW_VIEW_ID = "document-preview";
 const CHUNK_BYTES = 512 * 1024;
 const MAX_OFFICE_FILE_BYTES = office.MAX_OFFICE_FILE_BYTES;
 const MAX_TEXT_BYTES = 512 * 1024;
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
-const MAX_COMMANDS = 60;
-
-let pendingCommands = [];
-let commandSeq = 0;
-
-function queueCommand(command) {
-  const cmd = { seq: ++commandSeq, ...(command && typeof command === "object" ? command : {}) };
-  pendingCommands.push(cmd);
-  if (pendingCommands.length > MAX_COMMANDS) pendingCommands = pendingCommands.slice(-MAX_COMMANDS);
-  return cmd.seq;
-}
-
-function drainCommands() {
-  const out = pendingCommands;
-  pendingCommands = [];
-  return out;
-}
+const MAX_LIST_FILES = 400;
 
 async function revealOwnView(viewId, location = "") {
   const api = host();
@@ -431,6 +415,40 @@ async function readConvertedChunk(relPath, offset, length) {
 
 // ── 面板引用（供「文档预览」视图调用） ───────────────────────────────────────
 
+async function listWorkspaceFiles() {
+  const api = host();
+  const found = new Set();
+  const add = (p) => {
+    if (typeof p !== "string") return;
+    const cleaned = p.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+    if (!cleaned) return;
+    const ext = extOf(cleaned);
+    if (!PREVIEW_EXTS.has(ext)) return;
+    const lower = cleaned.toLowerCase();
+    if (/(^|\/)(node_modules|\.git|dist|build|out|target|\.next|\.cache|\.venv|venv|__pycache__)\//.test(lower)) return;
+    found.add(cleaned);
+  };
+  for (const pattern of ["**/*", "*"]) {
+    try {
+      const list = await api.fs.glob(pattern);
+      if (Array.isArray(list)) for (const p of list) add(p);
+    } catch {
+      // ignore
+    }
+  }
+  const files = [];
+  for (const p of found) {
+    try {
+      const st = await api.fs.stat(p);
+      if (st && Number(st.size) >= 0) files.push(fileInfo(p, st));
+    } catch {
+      // ignore unreadable
+    }
+  }
+  files.sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
+  return files.slice(0, MAX_LIST_FILES);
+}
+
 async function handlePanelInvoke(channel, payload) {
   const input = payload && typeof payload === "object" ? payload : {};
   switch (channel) {
@@ -446,9 +464,18 @@ async function handlePanelInvoke(channel, payload) {
         return { base: "dark", locale: "" };
       }
     }
-    case "ovsPreview.openFileManager": {
-      queueCommand({ type: "openFileManager" });
-      return { ok: true };
+    case "ovsPreview.list": {
+      const api = host();
+      let workspace = null;
+      try {
+        workspace = await api.workspace.get();
+      } catch {
+        workspace = null;
+      }
+      return {
+        files: await listWorkspaceFiles(),
+        workspace: workspace ? { name: workspace.name || "", remote: !!workspace.remote } : null,
+      };
     }
     case "ovsPreview.meta": {
       const relPath = normalizeRelPath(input.path);
@@ -546,13 +573,10 @@ function shortMessage(err) {
 
 async function onLoad() {
   loCache = { at: 0, bin: undefined };
-  pendingCommands = [];
-  commandSeq = 0;
 }
 
 async function onUnload() {
   loCache = { at: 0, bin: undefined };
-  pendingCommands = [];
 }
 
 async function onRendererCall(method, args) {
@@ -568,9 +592,6 @@ async function onRendererCall(method, args) {
     }
     await revealOwnView(PREVIEW_VIEW_ID, location);
     return { ok: true, path: location };
-  }
-  if (method === "pollCommands") {
-    return { commands: drainCommands() };
   }
   throw codeError("UNKNOWN_METHOD", `未知方法：${method}`);
 }

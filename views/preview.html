@@ -8,6 +8,9 @@
 </head>
 <body>
   <header class="pv-bar">
+    <button type="button" class="pv-icon-btn" id="filesToggle" title="工作区文件列表" aria-label="工作区文件列表" aria-pressed="true" data-active="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+    </button>
     <div class="pv-doc-meta">
       <span class="pv-doc-name" id="docName">文档预览</span>
       <span class="pv-badge" id="docBadge" hidden></span>
@@ -42,11 +45,26 @@
       <button type="button" class="pv-icon-btn" id="externalBtn" title="用系统默认程序打开" aria-label="用系统默认程序打开">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 14L20 4M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg>
       </button>
-      <button type="button" class="pv-icon-btn" id="revealBtn" title="在文件管理器中显示" aria-label="在文件管理器中显示">
+      <button type="button" class="pv-icon-btn" id="revealBtn" title="在系统文件管理器中显示" aria-label="在系统文件管理器中显示">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H5l-2 7V7zm2 3h16l-2 9H3l2-9z"/></svg>
       </button>
     </div>
   </header>
+
+  <section class="pv-files-bar" id="filesBar" aria-label="工作区文档">
+    <div class="pv-files-head">
+      <label class="pv-search pv-search-flex">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm10 17l-4.35-4.35"/></svg>
+        <input type="text" id="fileFilter" placeholder="筛选工作区文档…" autocomplete="off" spellcheck="false" />
+      </label>
+      <span class="pv-badge" id="filesWorkspace" hidden></span>
+      <span class="pv-badge" id="fileCount">0</span>
+      <button type="button" class="pv-icon-btn" id="filesRefresh" title="刷新文件列表" aria-label="刷新文件列表">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 4v5h-5"/></svg>
+      </button>
+    </div>
+    <div class="pv-file-list" id="fileList" role="listbox" aria-label="可预览文档"></div>
+  </section>
 
   <main class="pv-stage" id="stage">
     <div class="pv-state" id="stateView"></div>

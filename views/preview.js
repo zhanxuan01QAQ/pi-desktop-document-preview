@@ -3,8 +3,8 @@
  *
  * 数据来自插件主进程（main.js）的 onPanelInvoke 通道：ovsPreview.*
  *  - 文件名由「任务总览」跨插件事件传入（主进程 revealView 的 location，视图侧表现为 URL 参数 piViewOpen
- *    或 view:open 事件，payload 为字符串或 { path, requestId }）；本视图不再自带工作区文件列表，
- *    浏览文件使用宿主内置插件 pi.file-manager（ovsPreview.openFileManager 打开）。
+ *    或 view:open 事件，payload 为字符串或 { path, requestId }）；视图内置工作区文件列表（ovsPreview.list），
+ *    点击文件直接预览，不依赖宿主内置文件管理器。
  *  - PDF：PDF.js（分页 / 缩放 / 搜索跳页 / 文本选择）
  *  - Word (.docx)：本机有 LibreOffice 时先转缓存 PDF 用 PDF.js 阅读（高保真）；
  *                  未安装或转换失败时回退 docx-preview（HTML 渲染，可搜索 / 大纲 / 缩放）
@@ -20,6 +20,13 @@ const ROW_PAGE = 200;
 // ── 元素引用 ─────────────────────────────────────────────────────────────────
 
 const els = {
+  filesToggle: $("filesToggle"),
+  filesBar: $("filesBar"),
+  fileFilter: $("fileFilter"),
+  fileCount: $("fileCount"),
+  filesWorkspace: $("filesWorkspace"),
+  filesRefresh: $("filesRefresh"),
+  fileList: $("fileList"),
   docName: $("docName"),
   docBadge: $("docBadge"),
   docSize: $("docSize"),
@@ -50,7 +57,10 @@ const els = {
 };
 
 const state = {
+  files: [],
   workspace: null,
+  fileFilter: "",
+  filesBarOpen: true,
   current: null,
   lastRequestId: "",
   token: 0,
@@ -194,6 +204,9 @@ function renderErrorState(err, info) {
     actions.push({ label: "用默认程序打开", onClick: () => openExternal(info) });
     actions.push({ label: "在文件夹中显示", onClick: () => revealFile(info) });
   }
+  if (state.filesBarOpen === false) {
+    actions.push({ label: "选择其他文档", primary: true, onClick: () => setFilesBarOpen(true) });
+  }
   showStageEmpty(ICON_ALERT, "无法预览", msg, actions);
 }
 
@@ -319,6 +332,106 @@ function clearSearch() {
   if (state.text) renderTextContent();
 }
 
+// ── 工作区文件列表 ───────────────────────────────────────────────────────────
+
+async function loadFiles(showErrors = false) {
+  try {
+    const res = await invoke("ovsPreview.list", {});
+    state.files = Array.isArray(res?.files) ? res.files : [];
+    state.workspace = res?.workspace || null;
+    renderFileList();
+    if (showErrors) toast(`已刷新：${state.files.length} 个文档`);
+  } catch (err) {
+    state.files = [];
+    state.workspace = null;
+    renderFileList();
+    if (showErrors) toast("读取工作区文件失败：" + errorText(err));
+  }
+}
+
+function renderFileList() {
+  const q = state.fileFilter.trim().toLowerCase();
+  const items = q
+    ? state.files.filter((f) => f.path.toLowerCase().includes(q) || f.name.toLowerCase().includes(q))
+    : state.files;
+  els.fileCount.textContent = String(items.length);
+  if (state.workspace?.name) {
+    els.filesWorkspace.textContent = state.workspace.remote ? `${state.workspace.name} · 远程只读` : state.workspace.name;
+    els.filesWorkspace.title = state.workspace.remote ? "远程工作区仅支持只读预览" : state.workspace.name;
+  } else {
+    els.filesWorkspace.textContent = "未打开工作区";
+    els.filesWorkspace.title = "当前会话没有关联本地工作区";
+  }
+  els.filesWorkspace.hidden = false;
+  els.fileList.replaceChildren();
+  if (!items.length) {
+    const empty = state.files.length
+      ? "没有匹配的文档"
+      : !state.workspace
+        ? "尚未打开工作区：请先在 PI-Desktop 打开项目，然后点击上方刷新按钮。"
+        : "工作区里没有可预览的文档（支持 PDF / Word / Excel / CSV / 文本 / 图片）";
+    els.fileList.append(el("div", "pv-file-empty", empty));
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const f of items) {
+    const btn = el("button", "pv-file-item");
+    btn.type = "button";
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", state.current?.path === f.path ? "true" : "false");
+    btn.dataset.active = state.current?.path === f.path ? "true" : "false";
+    btn.title = f.path;
+    const ext = el("span", "pv-file-ext", (f.ext || "?").toUpperCase().slice(0, 4));
+    ext.dataset.kind = f.kind || "text";
+    const main = el("span", "pv-file-main");
+    const name = el("span", "pv-file-name", f.name);
+    const dir = el("span", "pv-file-dir", f.dir ? `${f.dir} · ${formatSize(f.size)}` : formatSize(f.size));
+    main.append(name, dir);
+    btn.append(ext, main);
+    btn.addEventListener("click", () => void openPath(f.path));
+    frag.append(btn);
+  }
+  els.fileList.append(frag);
+}
+
+function setFilesBarOpen(open) {
+  state.filesBarOpen = !!open;
+  els.filesBar.hidden = !state.filesBarOpen;
+  els.filesToggle.dataset.active = state.filesBarOpen ? "true" : "false";
+  els.filesToggle.setAttribute("aria-pressed", state.filesBarOpen ? "true" : "false");
+}
+
+function showStartState() {
+  if (state.files.length) {
+    showStageEmpty(
+      ICON_BOOK,
+      "选择一个文档开始预览",
+      "点击上方工作区文件即可直接打开；也支持从「任务总览」的会话上下文点击文档名。支持 PDF、Word、Excel / CSV / TSV、文本代码与图片。",
+    );
+    return;
+  }
+  if (!state.workspace) {
+    showStageEmpty(
+      ICON_BOOK,
+      "尚未打开工作区",
+      "请在 PI-Desktop 里打开一个项目，然后点击上方刷新按钮重新扫描工作区。",
+      [{ label: "刷新", primary: true, onClick: () => void refreshFiles() }],
+    );
+    return;
+  }
+  showStageEmpty(
+    ICON_BOOK,
+    "没有可预览的文档",
+    "当前工作区里没有 PDF、Word、Excel / CSV / TSV、文本或图片文件；放入文件后点击上方刷新。",
+    [{ label: "刷新", primary: true, onClick: () => void refreshFiles() }],
+  );
+}
+
+async function refreshFiles() {
+  await loadFiles(true);
+  if (!state.current) showStartState();
+}
+
 // ── 打开文档 ─────────────────────────────────────────────────────────────────
 
 function normalizePath(p) {
@@ -342,10 +455,12 @@ async function openPath(rawPath) {
     if (token !== state.token) return;
     state.current = info;
     resetToolbar(info);
+    renderFileList();
     await renderByKind(info, token);
   } catch (err) {
     if (token !== state.token) return;
     state.current = null;
+    renderFileList();
     renderErrorState(err, { path: p });
   }
 }
@@ -1275,14 +1390,6 @@ async function revealFile(info) {
   }
 }
 
-async function openFileManager() {
-  try {
-    await invoke("ovsPreview.openFileManager", {});
-  } catch (err) {
-    toast("无法打开文件管理器：" + errorText(err));
-  }
-}
-
 // ── 搜索输入处理 ─────────────────────────────────────────────────────────────
 
 function onSearchInput() {
@@ -1329,9 +1436,14 @@ function onSearchEnter() {
 // ── 事件绑定 ─────────────────────────────────────────────────────────────────
 
 function bindEvents() {
+  els.filesToggle.addEventListener("click", () => setFilesBarOpen(!state.filesBarOpen));
+  els.filesRefresh.addEventListener("click", () => void refreshFiles());
+  els.fileFilter.addEventListener("input", () => {
+    state.fileFilter = els.fileFilter.value || "";
+    renderFileList();
+  });
   els.externalBtn.addEventListener("click", () => void openExternal());
   els.revealBtn.addEventListener("click", () => void revealFile());
-
   els.searchInput.addEventListener("input", onSearchInput);
   els.searchInput.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
@@ -1453,16 +1565,14 @@ async function init() {
     // 使用 prefers-color-scheme 兜底
   }
 
+  await loadFiles();
   const initial = initialSubject();
   if (initial) {
+    setFilesBarOpen(window.innerWidth >= 620);
     await openPath(initial);
   } else {
-    showStageEmpty(
-      ICON_BOOK,
-      "文档预览",
-      "在「任务总览」里点击文件名即可在这里打开；需要时点下方按钮到文件管理器浏览。支持 PDF、Word、Excel / CSV / TSV、文本代码与图片。",
-      [{ label: "打开文件管理器", primary: true, onClick: () => void openFileManager() }],
-    );
+    setFilesBarOpen(true);
+    showStartState();
   }
 }
 

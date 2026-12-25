@@ -211,6 +211,72 @@ button { cursor: pointer; }
 .pv-zoom button:hover { background: var(--pv-hover); color: var(--pv-text); }
 .pv-zoom #zoomReset { min-width: 44px; color: var(--pv-muted); font-size: 11px; }
 
+/* ── 工作区文件列表 ─────────────────────────────────────────────────────── */
+.pv-search-flex { flex: 1 1 auto; height: 30px; }
+.pv-files-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--pv-panel);
+  border-bottom: 1px solid var(--pv-border);
+  min-width: 0;
+  max-height: 190px;
+  flex: 0 0 auto;
+}
+.pv-files-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pv-file-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 4px;
+  overflow: auto;
+  min-height: 0;
+  padding-right: 2px;
+}
+.pv-file-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--pv-text-2);
+  text-align: left;
+  transition: background 0.12s ease;
+}
+.pv-file-item:hover { background: var(--pv-hover); color: var(--pv-text); }
+.pv-file-item[data-active="true"] { background: var(--pv-active); color: var(--pv-text); }
+.pv-file-ext {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--pv-panel-2);
+  color: var(--pv-muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+.pv-file-ext[data-kind="pdf"] { background: rgba(248, 113, 113, 0.16); color: #fca5a5; }
+.pv-file-ext[data-kind="docx"], .pv-file-ext[data-kind="lodoc"] { background: rgba(126, 166, 255, 0.16); color: #9db9ff; }
+.pv-file-ext[data-kind="spreadsheet"] { background: rgba(127, 216, 143, 0.16); color: #8fe2a1; }
+.pv-file-ext[data-kind="image"] { background: rgba(251, 191, 36, 0.16); color: #fcd34d; }
+.pv-file-ext[data-kind="text"] { background: rgba(190, 160, 255, 0.14); color: #c6b3ff; }
+:root[data-theme="light"] .pv-file-ext[data-kind="pdf"] { color: #b91c1c; }
+:root[data-theme="light"] .pv-file-ext[data-kind="docx"], :root[data-theme="light"] .pv-file-ext[data-kind="lodoc"] { color: #1d4ed8; }
+:root[data-theme="light"] .pv-file-ext[data-kind="spreadsheet"] { color: #15803d; }
+:root[data-theme="light"] .pv-file-ext[data-kind="image"] { color: #a16207; }
+:root[data-theme="light"] .pv-file-ext[data-kind="text"] { color: #6d28d9; }
+.pv-file-main { display: flex; flex-direction: column; min-width: 0; gap: 1px; flex: 1 1 auto; }
+.pv-file-name { font-size: 12px; color: var(--pv-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-file-dir { font-size: 10.5px; color: var(--pv-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-file-empty { grid-column: 1 / -1; padding: 10px 4px; color: var(--pv-muted); font-size: 12px; }
+
 /* ── 舞台 ───────────────────────────────────────────────────────────────── */
 .pv-stage {
   position: relative;
@@ -539,6 +605,8 @@ button { cursor: pointer; }
   .pv-doc-name { max-width: 120px; }
   .pv-search input { width: 86px; }
   .pv-sep { display: none; }
+  .pv-sep { display: none; }
+  .pv-file-list { grid-template-columns: 1fr; max-height: 132px; }
   .pv-docx-outline { flex-basis: 140px; }
 }
 @media (prefers-reduced-motion: reduce) {

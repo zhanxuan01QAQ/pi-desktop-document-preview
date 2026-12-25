@@ -3,7 +3,7 @@
 PI-Desktop 的只读文档预览插件，提供右侧工作面板里的独立 `文档预览` 视图。
 
 - 插件 ID：`io.github.zhanxuan01qaq.document-preview`
-- 版本：`0.2.0`
+- 版本：`0.2.1`
 - 仓库：<https://github.com/zhanxuan01QAQ/pi-desktop-document-preview>
 - 拆分自：[pi-desktop-overview-sidebar](https://github.com/zhanxuan01QAQ/pi-desktop-overview-sidebar) 0.3.0（原「会话概览侧栏 / 任务总览」中的 `preview` 视图与解析代码）
 - 配套插件：`任务总览`（`io.github.zhanxuan01qaq.overview-sidebar`，仓库 `pi-desktop-overview-sidebar`）负责从会话上下文触发打开文档；本插件也可以独立安装，直接从右侧工作面板的标签启动器打开，并在视图内浏览工作区文件。
@@ -47,12 +47,12 @@ PI-Desktop 的只读文档预览插件，提供右侧工作面板里的独立 `�
 
 ## 安装
 
-1. 在 PI-Desktop 打开插件页，选择「安装插件包」，安装 Release 里的 `io.github.zhanxuan01qaq.document-preview-0.2.0.piplug`（或在本地用 `PluginPack` 打包后安装 `dist/` 里的包）。
+1. 在 PI-Desktop 打开插件页，选择「安装插件包」，安装 Release 里的 `io.github.zhanxuan01qaq.document-preview-0.2.1.piplug`（或在本地用 `PluginPack` 打包后安装 `dist/` 里的包）。
 2. 授权以下权限：
    - `renderer.extension`：注入轻量渲染层，监听跨插件打开事件；
    - `ui.view`：提供右侧工作面板的「文档预览」视图；
    - `fs.read`（`**/*`）：只读读取当前工作区的文档列表与内容；不申请写 / 删除权限。
-3. 推荐同时安装 **任务总览 0.3.0+**（`io.github.zhanxuan01qaq.overview-sidebar`）。如果之前装过内置预览的 `overview-sidebar 0.2.0`，请升级到 0.3.0，避免旧版的 `preview` 视图与本插件混淆；本插件 0.2.0 的视图 id 已改为 `document-preview`。
+3. 推荐同时安装 **任务总览 0.3.0+**（`io.github.zhanxuan01qaq.overview-sidebar`）。如果之前装过内置预览的 `overview-sidebar 0.2.0`，请升级到 0.3.0，避免旧版的 `preview` 视图与本插件混淆；本插件 0.2.0+ 的视图 id 为 `document-preview`。
 4. 需要 Word 高保真版式、`.doc/.odt/.rtf/.pptx` 预览时，安装 [LibreOffice](https://www.libreoffice.org/download/)；PDF、xlsx/csv/tsv、文本、图片与 docx-preview 回退都不依赖 LibreOffice。
 
 ### LibreOffice 自动发现
@@ -90,12 +90,27 @@ soffice --headless --norestore --nologo --nodefault --nolockcheck \
 - 渲染层不读取宿主会话 DOM 内容；`pi-document-preview:open` 的事件载荷只含工作区相对路径（由任务总览或用户安装的其他可信插件派发，任何能运行在宿主窗口的渲染层都能派发同名事件——只影响要预览哪个工作区文件，不能扩大本插件权限）。
 - 卸载时：`onUnload` 移除事件监听与注入的 `data-pi-document-preview-ready` 标记；主进程清空 LibreOffice 缓存检测结果。
 
+## 性能与资源生命周期
+
+- **事件驱动，无常驻轮询**：渲染层只监听 `pi-document-preview:open`；旧版 450ms 命令轮询已移除。实测空闲 / 隐藏 / 切换循环中 `setInterval` 始终为 0。
+- **有界 PDF 页缓存**：只保留视口前后 360px 内的页面 Canvas / 文本层；滚出范围的页面释放 Canvas（`width=height=0`）与 TextLayer，回到视野时按需重渲染；缩放 / 尺寸变化用 rAF 合并并释放旧 Canvas。
+- **隐藏暂停**：`visibilitychange` 时取消在途渲染任务与滚动 rAF、暂停加载旋转动画；恢复可见时补渲染当前视口，已渲染页面状态保留。
+- **完整释放**：切换文档、关闭视图或 `beforeunload` 时取消渲染任务 / 文本层、断开 ResizeObserver、取消滚动 / 布局 rAF、清空 Canvas 与图片 `src`、销毁 PDF.js 文档与 Worker，并清空页面文本缓存（上限 120 页）。
+- **列表扫描缓存**：`ovsPreview.list` 首次扫描只调用一次 `glob("**/*")`（失败 / 空时回退 `*`），6 路并发 `stat`；主进程缓存 4 秒、最多 4 个工作区条目并合并并发请求；点击刷新按钮强制重扫；插件卸载时清空。
+- **实测（Chrome headless + 模拟宿主，60 页 PDF）**：
+  - 滚动后 Canvas 像素 `115,750,800 → 1,929,180`（约 **-98.3%**，RGBA 后备缓冲约 441 MB → 7.4 MB），DOM 节点 `482 → 246`；
+  - 隐藏标签页滚动 CPU `695.5 ms → 57.1 ms`（约 **-91.8%**），页面渲染数 `60 → 1`；
+  - 全页滚动 CPU `919.7 ms → 753.2 ms`（约 **-18.1%**），滚动帧率保持约 60 fps；
+  - 视图重载第 2/3 次宿主 `glob/stat` 调用 `2/10 → 0/1`（约 **-91.7%** host IPC）；空闲 CPU / rAF / IPC 保持 0；
+  - 连续 12 次打开 / 关闭 PDF：Worker 创建 14 / 终止 14、Blob URL 0、Canvas 0、定时器 0，JS 堆最后 4 次循环仅增长约 8 KB（平台期）。
+- 说明：以上为 Chrome headless 模拟宿主的主线程 CPU（CDP TaskDuration）、强制 GC 后 JS 堆、Canvas 像素计数与桥接 IPC 计数；未测量真实 PI-Desktop 进程 RSS / GPU 显存。
+
 ## 文件结构
 
 ```text
 document-preview/
-├─ manifest.json                 插件清单（0.2.0）
-├─ main.js                       主进程：openPreview / ovsPreview.*（含 list）/ LibreOffice 转换与缓存
+├─ manifest.json                 插件清单（0.2.1）
+├─ main.js                       主进程：openPreview / ovsPreview.*（含 list 缓存）/ LibreOffice 转换与缓存
 ├─ renderer/preview.mjs          渲染层：接收跨插件打开事件并调用 openPreview
 ├─ lib/office-parse.cjs          xlsx / csv / tsv 纯计算解析器（agy-powertools，MIT）
 ├─ views/
@@ -127,7 +142,7 @@ document-preview/
 - 表格仅支持 `.xlsx`（不支持旧版 `.xls`）；`.pptx` 只走 LibreOffice 转 PDF，无原生演示预览。
 - PDF 搜索是按页查找并跳到命中页（不是逐字高亮）；docx-preview 回退与文本预览支持逐字 `<mark>` 高亮。
 - 本机当前没有安装 LibreOffice（`soffice.exe` 不存在），LibreOffice 转换路径已按宿主接口实现并通过单元测试中的无 LO 分支；真实转换需安装后验证。docx-preview 回退与 PDF / 表格 / 文本 / 图片已在模拟宿主验证。
-- 尚未在真实 PI-Desktop 宿主中验证 `0.2.0` 的安装与完整链路（模拟宿主已通过内置文件列表 / 点击打开 / PDF / 文本 / 路径直接打开测试）。
+- 尚未在真实 PI-Desktop 宿主中验证 `0.2.1` 的安装与完整链路；模拟宿主已通过功能回归（文件列表、PDF / docx / xlsx / csv / 文本 / 图片、搜索跳页、缩放、快速切换）与上表性能测试。
 
 ## 第三方与致谢
 
@@ -137,6 +152,14 @@ document-preview/
 - 许可全文见 `views/vendor/licenses/` 与各依赖自带声明。
 
 ## 更新记录
+
+### 0.2.1
+
+- PDF 阅读器改为有界页面缓存：滚动时释放远处 Canvas（`width/height=0`）与文本层，可见页按需渲染；
+- 隐藏标签页时取消在途渲染任务与滚动 rAF、暂停加载动画，恢复可见时补渲染；切换文档 / 关闭视图时释放任务、TextLayer、ResizeObserver、Canvas、图片资源、PDF.js 文档与 Worker；
+- 页面可见区域 / 当前页定位改为二分查找，ResizeObserver 用 rAF 合并，页面文本缓存上限 120；
+- `ovsPreview.list` 改为单次 glob（失败 / 空回退 `*`）+ 并发 stat，增加 4 秒 / 4 条目的主进程列表缓存与 single-flight，刷新强制重扫，卸载清空；
+- 实测 60 页 PDF：滚动 Canvas 像素约 -98.3%，隐藏滚动 CPU 约 -91.8%，全页滚动 CPU 约 -18.1%，视图重载宿主 glob/stat 调用约 -91.7%；连续 12 次打开/关闭无 Worker / Blob / Canvas / 定时器残留，JS 堆进入平台期。
 
 ### 0.2.0
 

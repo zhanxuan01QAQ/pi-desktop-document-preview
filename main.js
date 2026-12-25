@@ -31,6 +31,10 @@ const MAX_OFFICE_FILE_BYTES = office.MAX_OFFICE_FILE_BYTES;
 const MAX_TEXT_BYTES = 512 * 1024;
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 const MAX_LIST_FILES = 400;
+const LIST_CACHE_TTL_MS = 4000;
+const LIST_CACHE_MAX = 4;
+const listCache = new Map();
+const listInflight = new Map();
 
 async function revealOwnView(viewId, location = "") {
   const api = host();
@@ -428,25 +432,90 @@ async function listWorkspaceFiles() {
     if (/(^|\/)(node_modules|\.git|dist|build|out|target|\.next|\.cache|\.venv|venv|__pycache__)\//.test(lower)) return;
     found.add(cleaned);
   };
-  for (const pattern of ["**/*", "*"]) {
+  let listed = false;
+  try {
+    const list = await api.fs.glob("**/*");
+    if (Array.isArray(list)) {
+      listed = true;
+      for (const p of list) add(p);
+    }
+  } catch {
+    // ignore
+  }
+  if (!listed || !found.size) {
     try {
-      const list = await api.fs.glob(pattern);
+      const list = await api.fs.glob("*");
       if (Array.isArray(list)) for (const p of list) add(p);
     } catch {
       // ignore
     }
   }
+  const paths = [...found];
+  if (!paths.length) return [];
   const files = [];
-  for (const p of found) {
-    try {
-      const st = await api.fs.stat(p);
-      if (st && Number(st.size) >= 0) files.push(fileInfo(p, st));
-    } catch {
-      // ignore unreadable
+  let cursor = 0;
+  const workerCount = Math.min(6, paths.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < paths.length) {
+      const p = paths[cursor++];
+      try {
+        const st = await api.fs.stat(p);
+        if (st && Number(st.size) >= 0) files.push(fileInfo(p, st));
+      } catch {
+        // ignore unreadable
+      }
     }
-  }
+  });
+  await Promise.all(workers);
   files.sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
   return files.slice(0, MAX_LIST_FILES);
+}
+
+function listCacheKey(ws) {
+  return `${ws?.path || ""}|${ws?.name || ""}|${ws?.remote ? 1 : 0}`;
+}
+
+function pruneListCache(now) {
+  for (const [key, entry] of listCache) {
+    if (now - entry.at > LIST_CACHE_TTL_MS) listCache.delete(key);
+  }
+  while (listCache.size > LIST_CACHE_MAX) {
+    const oldest = listCache.keys().next().value;
+    listCache.delete(oldest);
+  }
+}
+
+async function getWorkspaceListing(force) {
+  const api = host();
+  let ws = null;
+  try {
+    ws = await api.workspace.get();
+  } catch {
+    ws = null;
+  }
+  pruneListCache(Date.now());
+  const key = listCacheKey(ws);
+  if (!force) {
+    const hit = listCache.get(key);
+    if (hit) return { files: hit.files, workspace: hit.workspace, cached: true };
+  }
+  const flightKey = force ? `${key}|force` : key;
+  const inflight = listInflight.get(flightKey);
+  if (inflight) return await inflight;
+  const task = (async () => {
+    const files = await listWorkspaceFiles();
+    const workspace = ws ? { name: ws.name || "", remote: !!ws.remote } : null;
+    listCache.delete(key);
+    listCache.set(key, { at: Date.now(), files, workspace });
+    pruneListCache(Date.now());
+    return { files, workspace, cached: false };
+  })();
+  listInflight.set(flightKey, task);
+  try {
+    return await task;
+  } finally {
+    listInflight.delete(flightKey);
+  }
 }
 
 async function handlePanelInvoke(channel, payload) {
@@ -465,17 +534,7 @@ async function handlePanelInvoke(channel, payload) {
       }
     }
     case "ovsPreview.list": {
-      const api = host();
-      let workspace = null;
-      try {
-        workspace = await api.workspace.get();
-      } catch {
-        workspace = null;
-      }
-      return {
-        files: await listWorkspaceFiles(),
-        workspace: workspace ? { name: workspace.name || "", remote: !!workspace.remote } : null,
-      };
+      return await getWorkspaceListing(!!input.force);
     }
     case "ovsPreview.meta": {
       const relPath = normalizeRelPath(input.path);
@@ -573,10 +632,14 @@ function shortMessage(err) {
 
 async function onLoad() {
   loCache = { at: 0, bin: undefined };
+  listCache.clear();
+  listInflight.clear();
 }
 
 async function onUnload() {
   loCache = { at: 0, bin: undefined };
+  listCache.clear();
+  listInflight.clear();
 }
 
 async function onRendererCall(method, args) {

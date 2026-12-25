@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.zhanxuan01qaq.document-preview",
   "name": "文档预览",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "main": "main.js",
   "author": "zhanxuan01QAQ",
   "license": "MIT",
@@ -48,5 +48,5 @@
       "safetyNotes": "渲染层：只监听窗口事件 pi-document-preview:open（由任务总览渲染层在用户点击文件名 / 文档预览快捷入口时派发），调用本插件主进程的 openPreview 打开自己的 view；不再轮询命令队列，也不操作宿主文件管理器。不读取 DOM 会话内容、不联网、不读取供应商密钥、不发模型请求。主进程：应「文档预览」视图请求，经由受 manifest.fs 读取范围（**/*）约束的 pi.fs 接口只读访问工作区文件（glob/stat 列出可预览文件、readRange 读取文档），不解锁写入 / 删除；表格解析在工作区外的纯计算完成；如果本机安装了 LibreOffice，会在用户打开受支持的 Word / 演示文档时调用 soffice --headless 把文档转为临时 PDF，仅写入系统临时目录（pi-document-preview），按文件路径 + 大小 + 修改时间缓存、最多保留 20 份，不修改原始文件；不会上传任何内容。视图：隔离页面，只通过 window.pluginBridge 调用本插件的 ovsPreview.* 通道；文件列表与预览都在同一视图内完成，PDF.js、docx-preview 与字体 / CMap 资源全部随插件本地打包，不访问网络。卸载时移除渲染层事件监听与注入标记。"
     }
   },
-  "changelog": "0.2.0 — 恢复内置工作区文件列表：视图内列出当前工作区可预览文件（筛选 / 刷新 / 当前文件高亮），点击文件名直接预览，空状态不再引导去宿主文件管理器（修复宿主文件管理器提示「请先打开一个项目」的问题）；新增 ovsPreview.list 只读通道；视图 id 由 preview 改为 document-preview，避免与旧版会话概览侧栏 0.2.0 的 preview 视图冲突；渲染层去掉「打开文件管理器」命令队列轮询，只保留跨插件打开事件监听。\\n0.1.0 — 从「会话概览侧栏 / 任务总览」插件 0.3.0 拆分为独立仓库与独立插件：保留全部只读预览能力（PDF.js / LibreOffice→临时 PDF / docx-preview 回退 / xlsx·csv·tsv / 文本代码 / 图片），由任务总览通过跨插件事件 pi-document-preview:open 传入路径，自带轻量渲染层，仅申请 renderer.extension、ui.view、fs.read（**/* 只读）。"
+  "changelog": "0.2.1 — 性能专项优化（不改视觉 / 交互 / 功能）：PDF 阅读器改为有界页面缓存，滚动时释放远处页面 Canvas（width/height 归零）与文本层，保持可见页渲染；ResizeObserver 用 rAF 合并；滚动可见页 / 当前页定位改为二分查找，减少布局读取；页面文本缓存上限 120；窗口隐藏时取消在途渲染与 rAF、暂停加载动画，恢复可见时补渲染；切换文档 / 关闭视图时取消渲染任务、TextLayer、ResizeObserver、滚动 rAF，释放 Canvas / 图片资源并销毁 PDF.js 文档 / Worker；工作区列表改为单次 glob + 并发 stat，并增加 4 秒 / 最多 4 项主进程缓存与 single-flight（刷新强制重扫），卸载时清空。实测（Chrome headless 模拟宿主，60 页 PDF）：滚动后 Canvas 像素 1.157 亿 → 193 万（约 -98%），隐藏滚动 CPU 695.5ms → 57.1ms（约 -92%），视图重载二次后的宿主扫描 glob/stat 由 2/10 降到 0/1；空闲 CPU / rAF / IPC 保持为 0，连续切换 12 次 Worker/Blob/Canvas 归零。 0.2.0 — 恢复内置工作区文件列表：视图内列出当前工作区可预览文件（筛选 / 刷新 / 当前文件高亮），点击文件名直接预览，空状态不再引导去宿主文件管理器（修复宿主文件管理器提示「请先打开一个项目」的问题）；新增 ovsPreview.list 只读通道；视图 id 由 preview 改为 document-preview，避免与旧版会话概览侧栏 0.2.0 的 preview 视图冲突；渲染层去掉「打开文件管理器」命令队列轮询，只保留跨插件打开事件监听。"
 }

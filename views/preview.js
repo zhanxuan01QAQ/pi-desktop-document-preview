@@ -16,6 +16,8 @@
 const $ = (id) => document.getElementById(id);
 const CHUNK_BYTES = 512 * 1024;
 const ROW_PAGE = 200;
+const PDF_KEEP_MARGIN = 360;
+const MAX_TEXT_CACHE = 120;
 
 // ── 元素引用 ─────────────────────────────────────────────────────────────────
 
@@ -263,30 +265,79 @@ function updatePageInfo(cur, total) {
 
 // ── 重置视图 ─────────────────────────────────────────────────────────────────
 
+function releaseWrapCanvas(wrap) {
+  if (!wrap) return;
+  for (const canvas of wrap.querySelectorAll("canvas")) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+function clearPdfPage(p, n, placeholder = true) {
+  cancelPdfPage(p, n);
+  const wrap = p.wrappers[n - 1];
+  if (!wrap) return;
+  releaseWrapCanvas(wrap);
+  if (placeholder) wrap.replaceChildren(el("div", "pv-pdf-placeholder", `第 ${n} 页`));
+  p.rendered.delete(n);
+}
+
+function evictDistantPdfPages(p, keepPages) {
+  if (state.pdf !== p || !p.wrappers.length) return false;
+  const keep = keepPages || new Set(visiblePageNumbers(p, PDF_KEEP_MARGIN));
+  let changed = false;
+  for (const n of [...p.rendered]) {
+    if (keep.has(n)) continue;
+    clearPdfPage(p, n, true);
+    changed = true;
+  }
+  for (const n of [...p.tasks.keys()]) {
+    if (keep.has(n)) continue;
+    cancelPdfPage(p, n);
+    changed = true;
+  }
+  return changed;
+}
+
 function destroyPdf() {
   const p = state.pdf;
   state.pdf = null;
+  if (state.scrollRaf) {
+    cancelAnimationFrame(state.scrollRaf);
+    state.scrollRaf = 0;
+  }
   if (!p) return;
   try {
+    if (p.layoutRaf) {
+      cancelAnimationFrame(p.layoutRaf);
+      p.layoutRaf = 0;
+    }
     if (p.scroller) p.scroller.removeEventListener("scroll", p.onScroll);
     if (p.resizeObserver) p.resizeObserver.disconnect();
-    for (const task of p.tasks.values()) {
-      try {
-        task.cancel();
-      } catch {
-        // ignore
-      }
-    }
+    const owned = new Set([...p.tasks.keys(), ...p.textLayers.keys()]);
+    for (const n of owned) cancelPdfPage(p, n);
     p.tasks.clear();
-    for (const layer of p.textLayers.values()) {
+    p.textLayers.clear();
+    for (const wrap of p.wrappers) {
+      releaseWrapCanvas(wrap);
+      wrap.replaceChildren();
+    }
+    p.wrappers.length = 0;
+    p.dims.length = 0;
+    p.rendered.clear();
+    if (p.textCache) p.textCache.clear();
+    if (p.scroller) p.scroller.replaceChildren();
+    const doc = p.doc;
+    p.doc = null;
+    p.lib = null;
+    p.scroller = null;
+    if (doc) {
       try {
-        layer.cancel();
+        void doc.destroy().catch(() => {});
       } catch {
         // ignore
       }
     }
-    p.textLayers.clear();
-    if (p.doc) void p.doc.destroy().catch(() => {});
   } catch {
     // ignore
   }
@@ -294,6 +345,17 @@ function destroyPdf() {
 
 function destroyState() {
   destroyPdf();
+  if (state.docx) {
+    for (const img of state.docx.paper?.querySelectorAll("img") || []) img.src = "";
+  }
+  if (state.image) {
+    const img = els.stage.querySelector(".pv-image-wrap img");
+    if (img) {
+      img.onerror = null;
+      img.src = "";
+    }
+  }
+  state.image = null;
   state.sheet = null;
   state.docx = null;
   state.text = null;
@@ -336,7 +398,7 @@ function clearSearch() {
 
 async function loadFiles(showErrors = false) {
   try {
-    const res = await invoke("ovsPreview.list", {});
+    const res = await invoke("ovsPreview.list", { force: !!showErrors });
     state.files = Array.isArray(res?.files) ? res.files : [];
     state.workspace = res?.workspace || null;
     renderFileList();
@@ -596,6 +658,7 @@ async function setupPdf(bytes, info, token, converted, extraBadge) {
     currentPage: 1,
     onScroll: null,
     resizeObserver: null,
+    layoutRaf: 0,
     matches: [],
     matchIndex: 0,
     textCache: new Map(),
@@ -650,11 +713,11 @@ async function setupPdf(bytes, info, token, converted, extraBadge) {
   updatePageInfo(1, p.pageCount);
 
   p.onScroll = () => {
-    if (state.pdf !== p) return;
+    if (state.pdf !== p || document.hidden) return;
     if (state.scrollRaf) return;
     state.scrollRaf = requestAnimationFrame(() => {
       state.scrollRaf = 0;
-      if (state.pdf !== p) return;
+      if (state.pdf !== p || document.hidden) return;
       renderVisiblePdfPages(p);
     });
   };
@@ -662,11 +725,15 @@ async function setupPdf(bytes, info, token, converted, extraBadge) {
 
   try {
     p.resizeObserver = new ResizeObserver(() => {
-      if (state.pdf !== p) return;
-      const w = p.scroller?.clientWidth || 0;
-      if (Math.abs(w - p.lastWidth) < 6) return;
-      layoutPdfPages(p);
-      renderVisiblePdfPages(p);
+      if (state.pdf !== p || document.hidden || p.layoutRaf) return;
+      p.layoutRaf = requestAnimationFrame(() => {
+        p.layoutRaf = 0;
+        if (state.pdf !== p || document.hidden) return;
+        const w = p.scroller?.clientWidth || 0;
+        if (Math.abs(w - p.lastWidth) < 6) return;
+        layoutPdfPages(p);
+        renderVisiblePdfPages(p);
+      });
     });
     p.resizeObserver.observe(scroller);
   } catch {
@@ -685,6 +752,16 @@ function layoutPdfPages(p) {
   const scale = pdfScale(p);
   p.scale = scale;
   p.lastWidth = p.scroller?.clientWidth || 0;
+  const owned = new Set([...p.rendered, ...p.tasks.keys(), ...p.textLayers.keys()]);
+  for (const n of owned) {
+    const wrap = p.wrappers[n - 1];
+    cancelPdfPage(p, n);
+    if (wrap) {
+      releaseWrapCanvas(wrap);
+      wrap.replaceChildren(el("div", "pv-pdf-placeholder", `第 ${n} 页`));
+    }
+    p.rendered.delete(n);
+  }
   for (let i = 0; i < p.wrappers.length; i++) {
     const dim = p.dims[i] || { w: 595, h: 842 };
     const w = Math.max(120, Math.round(dim.w * scale));
@@ -692,12 +769,6 @@ function layoutPdfPages(p) {
     const wrap = p.wrappers[i];
     wrap.style.width = `${w}px`;
     wrap.style.height = `${h}px`;
-    if (p.rendered.has(i + 1)) {
-      // 缩放或尺寸变化：清掉旧画布，避免拉伸模糊
-      wrap.replaceChildren(el("div", "pv-pdf-placeholder", `第 ${i + 1} 页`));
-      p.rendered.delete(i + 1);
-      cancelPdfPage(p, i + 1);
-    }
   }
 }
 
@@ -722,29 +793,58 @@ function cancelPdfPage(p, n) {
   }
 }
 
+function firstPageAtOrAfter(p, y) {
+  let lo = 0;
+  let hi = p.wrappers.length - 1;
+  let ans = p.wrappers.length;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const r = p.wrappers[mid].getBoundingClientRect();
+    if (r.bottom >= y) {
+      ans = mid;
+      hi = mid - 1;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return ans;
+}
+
+function lastPageAtOrBefore(p, y) {
+  let lo = 0;
+  let hi = p.wrappers.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const r = p.wrappers[mid].getBoundingClientRect();
+    if (r.top <= y) {
+      ans = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans;
+}
+
 function visiblePageNumbers(p, margin = 360) {
   const scroller = p.scroller;
-  if (!scroller) return [1];
+  if (!scroller || !p.wrappers.length) return [1];
   const sr = scroller.getBoundingClientRect();
+  const first = firstPageAtOrAfter(p, sr.top - margin);
+  const last = lastPageAtOrBefore(p, sr.bottom + margin);
   const out = [];
-  for (let i = 0; i < p.wrappers.length; i++) {
-    const r = p.wrappers[i].getBoundingClientRect();
-    if (r.bottom >= sr.top - margin && r.top <= sr.bottom + margin) out.push(i + 1);
-  }
+  for (let i = Math.max(0, first); i <= last; i++) out.push(i + 1);
   return out.length ? out : [1];
 }
 
 function updateCurrentPageFromScroll(p) {
   const scroller = p.scroller;
-  if (!scroller) return;
+  if (!scroller || !p.wrappers.length) return;
   const sr = scroller.getBoundingClientRect();
-  let cur = p.currentPage;
-  for (let i = 0; i < p.wrappers.length; i++) {
-    const r = p.wrappers[i].getBoundingClientRect();
-    if (r.top - sr.top <= Math.min(120, sr.height * 0.35)) cur = i + 1;
-    else break;
-  }
-  cur = Math.max(1, Math.min(p.pageCount, cur));
+  const limit = sr.top + Math.min(120, Math.max(0, sr.height) * 0.35);
+  const idx = lastPageAtOrBefore(p, limit);
+  const cur = Math.max(1, Math.min(p.pageCount, idx >= 0 ? idx + 1 : 1));
   if (cur !== p.currentPage) {
     p.currentPage = cur;
     updatePageInfo(cur, p.pageCount);
@@ -752,22 +852,24 @@ function updateCurrentPageFromScroll(p) {
 }
 
 function renderVisiblePdfPages(p) {
-  if (state.pdf !== p) return;
+  if (state.pdf !== p || document.hidden) return;
   updateCurrentPageFromScroll(p);
-  for (const n of visiblePageNumbers(p)) {
+  const visible = visiblePageNumbers(p);
+  evictDistantPdfPages(p, new Set(visible));
+  for (const n of visible) {
     if (!p.rendered.has(n) && !p.tasks.has(n)) void renderPdfPage(p, n);
   }
 }
 
 async function renderPdfPage(p, n) {
-  if (state.pdf !== p || n < 1 || n > p.pageCount) return;
+  if (state.pdf !== p || n < 1 || n > p.pageCount || document.hidden) return;
   let page;
   try {
     page = await p.doc.getPage(n);
   } catch {
     return;
   }
-  if (state.pdf !== p || !p.scroller) return;
+  if (state.pdf !== p || !p.scroller || document.hidden) return;
   if (p.rendered.has(n) || p.tasks.has(n)) return;
   const scale = pdfScale(p);
   const viewport = page.getViewport({ scale });
@@ -791,16 +893,29 @@ async function renderPdfPage(p, n) {
   } catch (err) {
     if (err && err.name !== "RenderingCancelledException") console.warn("[preview] render PDF page failed", err);
     if (p.tasks.get(n) === renderTask) p.tasks.delete(n);
+    canvas.width = 0;
+    canvas.height = 0;
     return;
   }
-  if (state.pdf !== p) return;
+  if (state.pdf !== p || document.hidden) {
+    canvas.width = 0;
+    canvas.height = 0;
+    return;
+  }
   p.tasks.delete(n);
   const wrap = p.wrappers[n - 1];
-  if (!wrap) return;
+  if (!wrap) {
+    canvas.width = 0;
+    canvas.height = 0;
+    return;
+  }
   wrap.style.width = `${Math.round(viewport.width)}px`;
   wrap.style.height = `${Math.round(viewport.height)}px`;
+  releaseWrapCanvas(wrap);
   wrap.replaceChildren(canvas);
   p.rendered.add(n);
+  evictDistantPdfPages(p);
+  if (!p.rendered.has(n)) return;
 
   // 文本层（文本选择 + 搜索跳页用）
   try {
@@ -815,7 +930,7 @@ async function renderPdfPage(p, n) {
       });
       p.textLayers.set(n, layer);
       await layer.render();
-      if (state.pdf !== p || !wrap.contains(textDiv)) return;
+      if (state.pdf !== p || document.hidden || !wrap.contains(textDiv)) return;
     }
   } catch (err) {
     // 文本层失败不影响画布阅读
@@ -860,16 +975,20 @@ function goPdfPage(delta) {
 
 async function pdfPageText(p, n) {
   if (p.textCache.has(n)) return p.textCache.get(n);
+  let text = "";
   try {
     const page = await p.doc.getPage(n);
     const content = await page.getTextContent();
-    const text = content.items.map((it) => (typeof it.str === "string" ? it.str : "")).join(" ");
-    p.textCache.set(n, text);
-    return text;
+    text = content.items.map((it) => (typeof it.str === "string" ? it.str : "")).join(" ");
   } catch {
-    p.textCache.set(n, "");
-    return "";
+    text = "";
   }
+  p.textCache.set(n, text);
+  if (p.textCache.size > MAX_TEXT_CACHE) {
+    const oldest = p.textCache.keys().next().value;
+    p.textCache.delete(oldest);
+  }
+  return text;
 }
 
 async function searchPdf(query) {
@@ -1435,6 +1554,27 @@ function onSearchEnter() {
 
 // ── 事件绑定 ─────────────────────────────────────────────────────────────────
 
+function pausePdfForHidden() {
+  const p = state.pdf;
+  if (!p) return;
+  if (state.scrollRaf) {
+    cancelAnimationFrame(state.scrollRaf);
+    state.scrollRaf = 0;
+  }
+  if (p.layoutRaf) {
+    cancelAnimationFrame(p.layoutRaf);
+    p.layoutRaf = 0;
+  }
+  for (const n of [...p.tasks.keys()]) cancelPdfPage(p, n);
+}
+
+function onVisibilityChange() {
+  const hidden = document.hidden;
+  document.documentElement?.toggleAttribute("data-pv-hidden", hidden);
+  if (hidden) pausePdfForHidden();
+  else if (state.pdf) renderVisiblePdfPages(state.pdf);
+}
+
 function bindEvents() {
   els.filesToggle.addEventListener("click", () => setFilesBarOpen(!state.filesBarOpen));
   els.filesRefresh.addEventListener("click", () => void refreshFiles());
@@ -1502,6 +1642,8 @@ function bindEvents() {
     }
   };
   window.addEventListener("keydown", onKey);
+  state.onVisibility = onVisibilityChange;
+  document.addEventListener("visibilitychange", onVisibilityChange);
 
   try {
     if (window.pluginBridge && typeof window.pluginBridge.on === "function") {
@@ -1556,6 +1698,7 @@ function initialSubject() {
 
 async function init() {
   bindEvents();
+  document.documentElement?.toggleAttribute("data-pv-hidden", document.hidden);
 
   // 主题
   try {
@@ -1587,6 +1730,10 @@ window.addEventListener("beforeunload", () => {
     } catch {
       // ignore
     }
+  }
+  if (state.onVisibility) {
+    document.removeEventListener("visibilitychange", state.onVisibility);
+    state.onVisibility = null;
   }
   destroyState();
 });

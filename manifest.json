@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.zhanxuan01qaq.document-preview",
   "name": "文档预览",
-  "version": "0.2.1",
+  "version": "0.2.3",
   "main": "main.js",
   "author": "zhanxuan01QAQ",
   "license": "MIT",
@@ -11,25 +11,61 @@
   "engines": {
     "piDesktop": ">=0.25.0"
   },
-  "activationEvents": ["onStartup"],
-  "categories": ["desktop-system", "productivity"],
-  "keywords": ["preview", "pdf", "docx", "excel", "csv", "tsv", "libreoffice", "file list", "workspace", "文档预览", "PDF", "Word", "Excel", "PDF.js", "docx-preview", "文件列表", "工作区文件"],
-  "description": "PI-Desktop 右侧工作面板的只读「文档预览」插件。内置工作区文件列表：自动列出当前工作区可预览文件（支持筛选、刷新和当前文件高亮），点击文件名直接打开预览，不依赖宿主内置文件管理器。PDF 用 PDF.js 渲染（连续滚动分页 / 缩放 / 搜索跳页 / 文本选择）；Word (.docx) 优先用本机 LibreOffice Headless 转临时 PDF（按文件版本缓存，不改原文件）再走 PDF.js，未安装或失败时回退 docx-preview；Excel / CSV / TSV 原生表格（工作表切换 / 搜索 / 分页）；文本代码与图片只读预览。任务总览的跨插件事件传入路径时自动打开对应文件；未安装任务总览时也能从工作面板启动器直接打开视图并从文件列表选择文档。",
-  "safetyNotes": "渲染层：只监听窗口事件 pi-document-preview:open（由任务总览渲染层在用户点击文件名 / 文档预览快捷入口时派发），调用本插件主进程的 openPreview 打开自己的 view；不再轮询命令队列，也不操作宿主文件管理器。不读取 DOM 会话内容、不联网、不读取供应商密钥、不发模型请求。主进程：应「文档预览」视图请求，经由受 manifest.fs 读取范围（**/*）约束的 pi.fs 接口只读访问工作区文件（glob/stat 列出可预览文件、readRange 读取文档），不解锁写入 / 删除；表格解析在工作区外的纯计算完成；如果本机安装了 LibreOffice，会在用户打开受支持的 Word / 演示文档时调用 soffice --headless 把文档转为临时 PDF，仅写入系统临时目录（pi-document-preview），按文件路径 + 大小 + 修改时间缓存、最多保留 20 份，不修改原始文件；不会上传任何内容。视图：隔离页面，只通过 window.pluginBridge 调用本插件的 ovsPreview.* 通道；文件列表与预览都在同一视图内完成，PDF.js、docx-preview 与字体 / CMap 资源全部随插件本地打包，不访问网络。卸载时移除渲染层事件监听与注入标记。",
+  "activationEvents": [
+    "onStartup"
+  ],
+  "categories": [
+    "desktop-system",
+    "productivity"
+  ],
+  "keywords": [
+    "preview",
+    "pdf",
+    "docx",
+    "excel",
+    "csv",
+    "tsv",
+    "libreoffice",
+    "file list",
+    "workspace",
+    "文档预览",
+    "PDF",
+    "Word",
+    "Excel",
+    "PDF.js",
+    "docx-preview",
+    "文件列表",
+    "工作区文件"
+  ],
+  "description": "PI-Desktop 右侧只读文档预览，点击当前本地工作区聊天中的 Word/PDF/Excel 等文档链接直接预览；支持独立文件选择、原稿白纸分页、适应宽度、缩放和原生面板最大化。",
+  "safetyNotes": "仅在真实用户点击当前可见会话的文档链接时调用本插件入口。路径经过当前本地工作区、扩展名、fs.stat 和 realpath 边界校验，失败保留原生打开行为。不劫持网页、下载、修饰键或远程会话。独立预览只读，不上传文件；保持现有权限。",
   "renderer": "renderer/preview.mjs",
-  "rendererActions": ["plugin.call"],
-  "rendererCallMethods": ["openPreview"],
-  "permissions": ["renderer.extension", "ui.view", "fs.read"],
+  "rendererActions": [
+    "plugin.call"
+  ],
+  "rendererCallMethods": [
+    "openPreview"
+  ],
+  "permissions": [
+    "renderer.extension",
+    "ui.view",
+    "fs.read"
+  ],
   "fs": {
     "read": {
-      "scope": ["**/*"]
+      "scope": [
+        "**/*"
+      ]
     }
   },
   "contributes": {
     "views": [
       {
         "id": "document-preview",
-        "title": { "en": "Document Preview", "zh-CN": "文档预览" },
+        "title": {
+          "en": "Document Preview",
+          "zh-CN": "文档预览"
+        },
         "icon": "book",
         "entry": "views/preview.html",
         "order": 20
@@ -39,14 +75,14 @@
   "i18n": {
     "en": {
       "name": "Document Preview",
-      "description": "Read-only Document Preview plugin for PI-Desktop's right work panel. It includes a built-in workspace file list (filter, refresh, active-file highlight): click a filename to preview it directly, with no dependency on the host's built-in File Manager. PDF via PDF.js (continuous pages / zoom / search jump / text selection); Word (.docx) is converted to a cached temporary PDF by local LibreOffice Headless first (cached per file version, originals untouched) and viewed in PDF.js, falling back to docx-preview when LibreOffice is absent or conversion fails; Excel / CSV / TSV native tables (sheets / search / paging); read-only text/code and image previews. A workspace-relative path from the companion Task Overview plugin via a cross-plugin event opens that file automatically; without Task Overview the view can still be opened from the work-panel launcher and files picked from the built-in list.",
-      "safetyNotes": "Renderer: listens only for the window event pi-document-preview:open (dispatched by the Task Overview renderer when the user clicks a filename / Document Preview shortcut) and calls this plugin's openPreview; it no longer polls a command queue or touches the host File Manager. It does not read DOM session content, use the network, read provider secrets, or send model requests. Main process: on request from the Document Preview view it reads workspace files through pi.fs within manifest.fs read scope (**/*), read-only (glob/stat for the previewable file list, readRange for document bytes); spreadsheet parsing is pure computation; if LibreOffice is installed, opening a supported Word/presentation document runs soffice --headless to convert it to a temporary PDF written only to the OS temp directory (pi-document-preview), cached by path+size+mtime with at most 20 files; originals are never modified and nothing is uploaded. View: sandboxed page calling only this plugin's ovsPreview.* channels via window.pluginBridge; the file list and preview live in the same view; PDF.js, docx-preview and fonts/CMaps are bundled locally with no network access. Unload removes the renderer listener and injected marker."
+      "description": "Read-only document preview in PI-Desktop's right WorkPanel. Clicking supported document links in the current local chat opens the dedicated preview directly. Lazy workspace picker, Word/PDF white-page layout, fit-width and zoom, native maximize.",
+      "safetyNotes": "Only trusted clicks on supported local document anchors in the visible chat trigger the existing openPreview method. Main validates the current workspace, extension, host fs.stat and realpath containment before opening; otherwise the native link is restored. No interception of web URLs, downloads, modifier clicks or remote sessions. Read-only preview, no network or upload; existing permissions unchanged."
     },
     "zh-CN": {
       "name": "文档预览",
-      "description": "PI-Desktop 右侧工作面板的只读「文档预览」插件。内置工作区文件列表：自动列出当前工作区可预览文件（支持筛选、刷新和当前文件高亮），点击文件名直接打开预览，不依赖宿主内置文件管理器。PDF 用 PDF.js 渲染（连续滚动分页 / 缩放 / 搜索跳页 / 文本选择）；Word (.docx) 优先用本机 LibreOffice Headless 转临时 PDF（按文件版本缓存，不改原文件）再走 PDF.js，未安装或失败时回退 docx-preview；Excel / CSV / TSV 原生表格（工作表切换 / 搜索 / 分页）；文本代码与图片只读预览。任务总览的跨插件事件传入路径时自动打开对应文件；未安装任务总览时也能从工作面板启动器直接打开视图并从文件列表选择文档。",
-      "safetyNotes": "渲染层：只监听窗口事件 pi-document-preview:open（由任务总览渲染层在用户点击文件名 / 文档预览快捷入口时派发），调用本插件主进程的 openPreview 打开自己的 view；不再轮询命令队列，也不操作宿主文件管理器。不读取 DOM 会话内容、不联网、不读取供应商密钥、不发模型请求。主进程：应「文档预览」视图请求，经由受 manifest.fs 读取范围（**/*）约束的 pi.fs 接口只读访问工作区文件（glob/stat 列出可预览文件、readRange 读取文档），不解锁写入 / 删除；表格解析在工作区外的纯计算完成；如果本机安装了 LibreOffice，会在用户打开受支持的 Word / 演示文档时调用 soffice --headless 把文档转为临时 PDF，仅写入系统临时目录（pi-document-preview），按文件路径 + 大小 + 修改时间缓存、最多保留 20 份，不修改原始文件；不会上传任何内容。视图：隔离页面，只通过 window.pluginBridge 调用本插件的 ovsPreview.* 通道；文件列表与预览都在同一视图内完成，PDF.js、docx-preview 与字体 / CMap 资源全部随插件本地打包，不访问网络。卸载时移除渲染层事件监听与注入标记。"
+      "description": "PI-Desktop 右侧只读文档预览，点击当前本地工作区聊天中的 Word/PDF/Excel 等文档链接直接预览；支持独立文件选择、原稿白纸分页、适应宽度、缩放和原生面板最大化。",
+      "safetyNotes": "仅在真实用户点击当前可见会话的文档链接时调用本插件入口。路径经过当前本地工作区、扩展名、fs.stat 和 realpath 边界校验，失败保留原生打开行为。不劫持网页、下载、修饰键或远程会话。独立预览只读，不上传文件；保持现有权限。"
     }
   },
-  "changelog": "0.2.1 — 性能专项优化（不改视觉 / 交互 / 功能）：PDF 阅读器改为有界页面缓存，滚动时释放远处页面 Canvas（width/height 归零）与文本层，保持可见页渲染；ResizeObserver 用 rAF 合并；滚动可见页 / 当前页定位改为二分查找，减少布局读取；页面文本缓存上限 120；窗口隐藏时取消在途渲染与 rAF、暂停加载动画，恢复可见时补渲染；切换文档 / 关闭视图时取消渲染任务、TextLayer、ResizeObserver、滚动 rAF，释放 Canvas / 图片资源并销毁 PDF.js 文档 / Worker；工作区列表改为单次 glob + 并发 stat，并增加 4 秒 / 最多 4 项主进程缓存与 single-flight（刷新强制重扫），卸载时清空。实测（Chrome headless 模拟宿主，60 页 PDF）：滚动后 Canvas 像素 1.157 亿 → 193 万（约 -98%），隐藏滚动 CPU 695.5ms → 57.1ms（约 -92%），视图重载二次后的宿主扫描 glob/stat 由 2/10 降到 0/1；空闲 CPU / rAF / IPC 保持为 0，连续切换 12 次 Worker/Blob/Canvas 归零。 0.2.0 — 恢复内置工作区文件列表：视图内列出当前工作区可预览文件（筛选 / 刷新 / 当前文件高亮），点击文件名直接预览，空状态不再引导去宿主文件管理器（修复宿主文件管理器提示「请先打开一个项目」的问题）；新增 ovsPreview.list 只读通道；视图 id 由 preview 改为 document-preview，避免与旧版会话概览侧栏 0.2.0 的 preview 视图冲突；渲染层去掉「打开文件管理器」命令队列轮询，只保留跨插件打开事件监听。"
+  "changelog": "0.2.3: route trusted chat document clicks into dedicated preview; strict current workspace validation, native fallback, no permission expansion.\n0.2.2: document-first view; collapsed picker and lazy file scan; restore DOCX page dimensions/margins and distinct white pages; actual zoom with fit-width reset; native maximize/restore.\\n0.2.1 — 性能专项优化（不改视觉 / 交互 / 功能）：PDF 阅读器改为有界页面缓存，滚动时释放远处页面 Canvas（width/height 归零）与文本层，保持可见页渲染；ResizeObserver 用 rAF 合并；滚动可见页 / 当前页定位改为二分查找，减少布局读取；页面文本缓存上限 120；窗口隐藏时取消在途渲染与 rAF、暂停加载动画，恢复可见时补渲染；切换文档 / 关闭视图时取消渲染任务、TextLayer、ResizeObserver、滚动 rAF，释放 Canvas / 图片资源并销毁 PDF.js 文档 / Worker；工作区列表改为单次 glob + 并发 stat，并增加 4 秒 / 最多 4 项主进程缓存与 single-flight（刷新强制重扫），卸载时清空。实测（Chrome headless 模拟宿主，60 页 PDF）：滚动后 Canvas 像素 1.157 亿 → 193 万（约 -98%），隐藏滚动 CPU 695.5ms → 57.1ms（约 -92%），视图重载二次后的宿主扫描 glob/stat 由 2/10 降到 0/1；空闲 CPU / rAF / IPC 保持为 0，连续切换 12 次 Worker/Blob/Canvas 归零。 0.2.0 — 恢复内置工作区文件列表：视图内列出当前工作区可预览文件（筛选 / 刷新 / 当前文件高亮），点击文件名直接预览，空状态不再引导去宿主文件管理器（修复宿主文件管理器提示「请先打开一个项目」的问题）；新增 ovsPreview.list 只读通道；视图 id 由 preview 改为 document-preview，避免与旧版会话概览侧栏 0.2.0 的 preview 视图冲突；渲染层去掉「打开文件管理器」命令队列轮询，只保留跨插件打开事件监听。"
 }

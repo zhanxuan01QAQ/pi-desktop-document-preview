@@ -1,5 +1,7 @@
 # 文档预览（PI-Desktop 插件）
 
+> **0.2.3 — 聊天文档链接联动**：当前本地项目中可预览的 Word、PDF、Excel、PPT 等文件链接直接打开独立文档预览。保留原生文件管理器内点击、外部链接及无法解析的路径的原有行为。右侧原生文件管理器是隔离视图，本插件不修改其内部标签。
+
 PI-Desktop 的只读文档预览插件，提供右侧工作面板里的独立 `文档预览` 视图。
 
 - 插件 ID：`io.github.zhanxuan01qaq.document-preview`
@@ -176,3 +178,6 @@ document-preview/
 - 由任务总览通过跨插件窗口事件 `pi-document-preview:open` 传入工作区相对路径；
 - 新增轻量渲染层 `renderer/preview.mjs`：接收跨插件事件调用 `openPreview`；
 - 权限仅保留 `renderer.extension`、`ui.view`、`fs.read`（`**/*` 只读），不联网、不写工作区。
+
+### 0.2.2
+- Follow-up: native session/shortcut compatibility and document-first reading behavior (see manifest changelog).

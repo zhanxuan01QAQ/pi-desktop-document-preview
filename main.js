@@ -36,12 +36,13 @@ const LIST_CACHE_MAX = 4;
 const listCache = new Map();
 const listInflight = new Map();
 
-async function revealOwnView(viewId, location = "") {
+async function revealOwnView(viewId, location = "", sessionId) {
   const api = host();
   if (typeof api.ui?.revealView !== "function") {
     throw codeError("VIEW_UNAVAILABLE", "当前宿主版本不支持工作面板视图");
   }
   const input = { viewId };
+  if (typeof sessionId === "string" && sessionId) input.sessionId = sessionId;
   if (typeof location === "string" && location) input.location = location;
   await api.ui.revealView(input);
 }
@@ -642,9 +643,48 @@ async function onUnload() {
   listInflight.clear();
 }
 
+
+// Only files in the currently selected local workspace may be routed from chat.
+// This is intentionally more restrictive than native file manager resolution:
+// ambiguous links, scratch/outside links, and remote projects fall back to PI.
+let linkRequestSerial = 0;
+async function openChatLink(input) {
+  const request = ++linkRequestSerial;
+  const api = host();
+  const supported = new Set(["pdf", "docx", "doc", "odt", "rtf", "pptx", "xlsx", "csv", "tsv"]);
+  try {
+    const raw = typeof input.path === "string" ? input.path.trim().replace(/\\/g, "/") : "";
+    if (!raw || raw.length > 4096 || /[\u0000-\u001f?#]/.test(raw) ||
+        /^(?:\/\/|~|@)/.test(raw) || raw.split("/").includes("..") ||
+        !supported.has(extOf(raw))) return { ok: false };
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw) && !/^[A-Za-z]:\//.test(raw)) return { ok: false };
+    const ws = await api.workspace.get();
+    if (!ws?.path || ws.remote) return { ok: false };
+    const root = path.resolve(ws.path);
+    const candidate = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(root, raw);
+    if (!isInside(root, candidate) || candidate === root) return { ok: false };
+    const location = normalizeRelPath(path.relative(root, candidate));
+    // Host scope check plus realpath containment (no symlink escape).
+    await api.fs.stat(location);
+    const realRoot = fs.realpathSync(root);
+    const realFile = fs.realpathSync(candidate);
+    if (!isInside(realRoot, realFile) || !fs.statSync(realFile).isFile()) return { ok: false };
+    const current = await api.workspace.get();
+    if (request !== linkRequestSerial || current?.remote ||
+        !current?.path || path.resolve(current.path) !== root) return { ok: false };
+    const sessionId = typeof input.sessionId === "string" && input.sessionId.length <= 256 &&
+      !/^(?:remote:|native-pi:)/.test(input.sessionId) ? input.sessionId : undefined;
+    await revealOwnView(PREVIEW_VIEW_ID, location, sessionId);
+    return { ok: true, path: location };
+  } catch {
+    return { ok: false };
+  }
+}
+
 async function onRendererCall(method, args) {
   const input = args && typeof args === "object" ? args : {};
   if (method === "openPreview") {
+    if (input.source === "chat-link") return openChatLink(input);
     let location = "";
     if (typeof input.path === "string" && input.path.trim()) {
       try {

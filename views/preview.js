@@ -62,7 +62,8 @@ const state = {
   files: [],
   workspace: null,
   fileFilter: "",
-  filesBarOpen: true,
+  filesBarOpen: false,
+  filesLoaded: false,
   current: null,
   lastRequestId: "",
   token: 0,
@@ -346,6 +347,7 @@ function destroyPdf() {
 function destroyState() {
   destroyPdf();
   if (state.docx) {
+    state.docx.resizeObserver?.disconnect();
     for (const img of state.docx.paper?.querySelectorAll("img") || []) img.src = "";
   }
   if (state.image) {
@@ -401,6 +403,7 @@ async function loadFiles(showErrors = false) {
     const res = await invoke("ovsPreview.list", { force: !!showErrors });
     state.files = Array.isArray(res?.files) ? res.files : [];
     state.workspace = res?.workspace || null;
+    state.filesLoaded = true;
     renderFileList();
     if (showErrors) toast(`已刷新：${state.files.length} 个文档`);
   } catch (err) {
@@ -461,6 +464,7 @@ function setFilesBarOpen(open) {
   els.filesBar.hidden = !state.filesBarOpen;
   els.filesToggle.dataset.active = state.filesBarOpen ? "true" : "false";
   els.filesToggle.setAttribute("aria-pressed", state.filesBarOpen ? "true" : "false");
+  if (state.filesBarOpen && !state.filesLoaded) void loadFiles().then(() => { if (!state.current && state.filesBarOpen) showStartState(); });
 }
 
 function showStartState() {
@@ -507,6 +511,7 @@ async function openPath(rawPath) {
   const p = normalizePath(rawPath);
   if (!p) return;
   const token = ++state.token;
+  setFilesBarOpen(false);
   clearSearch();
   destroyState();
   resetToolbar({ name: p.split("/").pop(), path: p });
@@ -652,6 +657,7 @@ async function setupPdf(bytes, info, token, converted, extraBadge) {
     tasks: new Map(),
     textLayers: new Map(),
     zoom: 1,
+    fitWidth: true,
     scale: 1,
     baseWidth: 595,
     scroller: null,
@@ -745,12 +751,15 @@ async function setupPdf(bytes, info, token, converted, extraBadge) {
 
 function pdfScale(p) {
   const avail = Math.max(200, (p.scroller?.clientWidth || 720) - 28);
-  return (avail / p.baseWidth) * p.zoom;
+  const normal = 96 / 72;
+  return p.fitWidth ? Math.min(normal, avail / p.baseWidth) : normal * p.zoom;
 }
 
 function layoutPdfPages(p) {
   const scale = pdfScale(p);
   p.scale = scale;
+  p.zoom = scale / (96 / 72);
+  els.zoomReset.textContent = Math.round(p.zoom * 100) + "%";
   p.lastWidth = p.scroller?.clientWidth || 0;
   const owned = new Set([...p.rendered, ...p.tasks.keys(), ...p.textLayers.keys()]);
   for (const n of owned) {
@@ -953,7 +962,8 @@ function setPdfZoom(zoom) {
   const p = state.pdf;
   if (!p) return;
   const next = Math.max(0.4, Math.min(4, Math.round(zoom * 100) / 100));
-  if (next === p.zoom) return;
+  if (next === p.zoom && !p.fitWidth) return;
+  p.fitWidth = false;
   const anchor = visiblePageNumbers(p, 0)[0] || p.currentPage;
   p.zoom = next;
   els.zoomReset.textContent = `${Math.round(p.zoom * 100)}%`;
@@ -1140,11 +1150,15 @@ async function renderDocxHtml(info, token) {
   hideStateView();
   els.stage.querySelectorAll(":scope > :not(#stateView)").forEach((n) => n.remove());
   els.stage.append(layout);
-  state.docx = { info, zoom: 100, showOutline: false, outline, scroll, zoomStage, paper, hits: [], hitIndex: 0, query: "" };
+  state.docx = { info, zoom: 100, fitWidth: true, showOutline: false, outline, scroll, zoomStage, paper, hits: [], hitIndex: 0, query: "" };
+  const d = state.docx;
+  d.baseWidth = Math.max(1, ...Array.from(paper.querySelectorAll("section.agy-docx"), page => page.getBoundingClientRect().width));
+  d.resizeObserver = new ResizeObserver(() => { if (state.docx === d && d.fitWidth && !document.hidden) fitDocxWidth(d); });
+  d.resizeObserver.observe(scroll);
 
   enableSearch("搜索 Word 文档…");
   els.zoomPill.hidden = false;
-  els.zoomReset.textContent = "100%";
+  fitDocxWidth(d);
   els.outlineBtn.hidden = false;
   els.outlineBtn.setAttribute("aria-pressed", "false");
 
@@ -1177,10 +1191,19 @@ async function renderDocxHtml(info, token) {
   }
 }
 
+function fitDocxWidth(d) {
+  if (!d || d !== state.docx) return;
+  d.fitWidth = true;
+  d.zoom = Math.max(25, Math.min(100, Math.floor((d.scroll.clientWidth - 28) / d.baseWidth * 100)));
+  d.zoomStage.style.zoom = String(d.zoom / 100);
+  els.zoomReset.textContent = d.zoom + "%";
+}
+
 function setDocxZoom(zoom) {
   const d = state.docx;
   if (!d) return;
-  d.zoom = Math.max(60, Math.min(200, Math.round(zoom)));
+  d.fitWidth = false;
+  d.zoom = Math.max(25, Math.min(200, Math.round(zoom)));
   d.zoomStage.style.zoom = String(d.zoom / 100);
   els.zoomReset.textContent = `${d.zoom}%`;
 }
@@ -1573,6 +1596,7 @@ function onVisibilityChange() {
   document.documentElement?.toggleAttribute("data-pv-hidden", hidden);
   if (hidden) pausePdfForHidden();
   else if (state.pdf) renderVisiblePdfPages(state.pdf);
+  else if (state.docx?.fitWidth) fitDocxWidth(state.docx);
 }
 
 function bindEvents() {
@@ -1611,8 +1635,11 @@ function bindEvents() {
     else if (state.docx) setDocxZoom(state.docx.zoom + 15);
   });
   els.zoomReset.addEventListener("click", () => {
-    if (state.pdf) setPdfZoom(1);
-    else if (state.docx) setDocxZoom(100);
+    if (state.pdf) {
+      const p = state.pdf; const anchor = p.currentPage;
+      p.fitWidth = true; layoutPdfPages(p); renderVisiblePdfPages(p);
+      if (p.scroller) p.scroller.scrollTop = pdfPageTop(p, anchor);
+    } else if (state.docx) fitDocxWidth(state.docx);
   });
   els.outlineBtn.addEventListener("click", () => {
     const d = state.docx;
@@ -1708,15 +1735,10 @@ async function init() {
     // 使用 prefers-color-scheme 兜底
   }
 
-  await loadFiles();
   const initial = initialSubject();
-  if (initial) {
-    setFilesBarOpen(window.innerWidth >= 620);
-    await openPath(initial);
-  } else {
-    setFilesBarOpen(true);
-    showStartState();
-  }
+  setFilesBarOpen(false);
+  if (initial) await openPath(initial);
+  else showStageEmpty(ICON_BOOK, "\u9009\u62e9\u6587\u6863", "\u4ece\u5de5\u4f5c\u533a\u4e2d\u9009\u62e9\u6587\u6863\u9884\u89c8\u3002", [{ label: "\u9009\u62e9\u6587\u6863", primary: true, onClick: () => setFilesBarOpen(true) }]);
 }
 
 window.addEventListener("hashchange", () => {

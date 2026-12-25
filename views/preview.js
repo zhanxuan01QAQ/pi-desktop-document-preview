@@ -22,6 +22,7 @@ const MAX_TEXT_CACHE = 120;
 // ── 元素引用 ─────────────────────────────────────────────────────────────────
 
 const els = {
+  documentTabs: $("documentTabs"),
   filesToggle: $("filesToggle"),
   filesBar: $("filesBar"),
   fileFilter: $("fileFilter"),
@@ -65,10 +66,13 @@ const state = {
   filesBarOpen: false,
   filesLoaded: false,
   current: null,
+  tabs: [],
+  activeTab: null,
   lastRequestId: "",
   token: 0,
   loAvailable: null,
   pdf: null,
+  pdfLoadingTask: null,
   pdfjs: null,
   pdfjsPromise: null,
   docx: null,
@@ -301,6 +305,9 @@ function evictDistantPdfPages(p, keepPages) {
 }
 
 function destroyPdf() {
+  const loading = state.pdfLoadingTask;
+  state.pdfLoadingTask = null;
+  if (loading) void loading.destroy().catch(() => {});
   const p = state.pdf;
   state.pdf = null;
   if (state.scrollRaf) {
@@ -507,16 +514,135 @@ function normalizePath(p) {
     .replace(/^\.\//, "");
 }
 
+// A tab owns path and scalar reading position only. Switching always destroys the old renderer.
+function currentScroller() {
+  return state.pdf?.scroller || state.docx?.scroll ||
+    els.stage.querySelector(".pv-sheet-wrap, .pv-text-scroll, .pv-image-wrap");
+}
+
+function saveTabPosition() {
+  const tab = state.activeTab;
+  if (!tab || !state.current) return;
+  const scroller = currentScroller();
+  const p = state.pdf, d = state.docx, sheet = state.sheet;
+  if (!scroller) return;
+  tab.position = {
+    top: scroller?.scrollTop || 0,
+    left: scroller?.scrollLeft || 0,
+    ...(p ? { kind: "pdf", fit: p.fitWidth, zoom: p.zoom, page: p.currentPage,
+      pageOffset: (scroller?.scrollTop || 0) - pdfPageTop(p, p.currentPage) }
+      : d ? { kind: "docx", fit: d.fitWidth, zoom: d.zoom }
+      : sheet ? { kind: "sheet", sheetIndex: sheet.sheetIndex, rowOffset: sheet.rowOffset }
+      : {}),
+  };
+}
+
+async function restoreTabPosition(tab, token) {
+  const pos = tab.position;
+  if (!pos || token !== state.token) return;
+  const p = state.pdf, d = state.docx, sheet = state.sheet;
+  if (pos.kind === "pdf" && p && !pos.fit) setPdfZoom(pos.zoom);
+  if (pos.kind === "docx" && d && !pos.fit) setDocxZoom(pos.zoom);
+  if (pos.kind === "sheet" && sheet && (pos.sheetIndex || pos.rowOffset)) {
+    sheet.sheetIndex = pos.sheetIndex;
+    sheet.rowOffset = pos.rowOffset;
+    await fetchSheetPage();
+  }
+  if (token !== state.token) return;
+  const scroller = currentScroller();
+  if (!scroller) return;
+  scroller.scrollTop = p && pos.kind === "pdf"
+    ? pdfPageTop(p, Math.max(1, Math.min(p.pageCount, pos.page))) + pos.pageOffset
+    : pos.top;
+  scroller.scrollLeft = pos.left;
+  if (p) { updateCurrentPageFromScroll(p); renderVisiblePdfPages(p); }
+}
+
+function renderDocumentTabs() {
+  els.documentTabs.hidden = state.tabs.length === 0;
+  const frag = document.createDocumentFragment();
+  let selected;
+  for (const tab of state.tabs) {
+    const active = tab === state.activeTab;
+    const row = el("div", "pv-document-tab");
+    row.dataset.active = String(active);
+    const btn = el("button", "pv-document-tab-label");
+    btn.type = "button";
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", String(active));
+    btn.title = tab.path;
+    const type = el("span", "pv-document-type", tab.path.split(".").pop().toUpperCase().slice(0, 4));
+    type.setAttribute("aria-hidden", "true");
+    btn.append(type, el("span", "", tab.path.split("/").pop()));
+    btn.addEventListener("click", () => void activateDocumentTab(tab));
+    const close = el("button", "pv-document-tab-close", "\u00d7");
+    close.type = "button";
+    close.title = "\u5173\u95ed " + tab.path.split("/").pop();
+    close.setAttribute("aria-label", close.title);
+    close.addEventListener("click", () => void closeDocumentTab(tab));
+    row.append(btn, close);
+    frag.append(row);
+    if (active) selected = row;
+  }
+  els.documentTabs.replaceChildren(frag);
+  selected?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function showChooseDocument() {
+  showStageEmpty(ICON_BOOK, "\u9009\u62e9\u6587\u6863", "\u4ece\u5de5\u4f5c\u533a\u4e2d\u9009\u62e9\u6587\u6863\u9884\u89c8\u3002", [
+    { label: "\u9009\u62e9\u6587\u6863", primary: true, onClick: () => setFilesBarOpen(true) },
+  ]);
+}
+
+async function closeDocumentTab(tab) {
+  const index = state.tabs.indexOf(tab);
+  if (index < 0) return;
+  state.tabs.splice(index, 1);
+  if (state.activeTab !== tab) { renderDocumentTabs(); return; }
+  state.activeTab = null;
+  if (state.tabs.length) {
+    await activateDocumentTab(state.tabs[Math.min(index, state.tabs.length - 1)]);
+    return;
+  }
+  ++state.token;
+  clearTimeout(state.searchTimer);
+  destroyState();
+  state.current = null;
+  resetToolbar(null);
+  renderDocumentTabs();
+  renderFileList();
+  showChooseDocument();
+}
+
 async function openPath(rawPath) {
   const p = normalizePath(rawPath);
   if (!p) return;
+  let tab = state.tabs.find(t => t.path === p);
+  if (!tab) {
+    tab = { path: p, position: null };
+    state.tabs.push(tab);
+  }
+  await activateDocumentTab(tab);
+}
+
+async function activateDocumentTab(tab) {
+  if (state.activeTab === tab) {
+    setFilesBarOpen(false);
+    return;
+  }
+  saveTabPosition();
+  state.activeTab = tab;
+  const p = tab.path;
   const token = ++state.token;
   setFilesBarOpen(false);
-  clearSearch();
+  clearTimeout(state.searchTimer);
+  state.searchTimer = 0;
   destroyState();
+  state.current = null;
+  renderDocumentTabs();
   resetToolbar({ name: p.split("/").pop(), path: p });
   els.searchWrap.hidden = true;
-  showLoading("正在读取文档…");
+  showLoading("\u6b63\u5728\u8bfb\u53d6\u6587\u6863\u2026");
   try {
     const info = await invoke("ovsPreview.meta", { path: p });
     if (token !== state.token) return;
@@ -524,6 +650,7 @@ async function openPath(rawPath) {
     resetToolbar(info);
     renderFileList();
     await renderByKind(info, token);
+    await restoreTabPosition(tab, token);
   } catch (err) {
     if (token !== state.token) return;
     state.current = null;
@@ -577,6 +704,7 @@ async function readBytesChunked(info, converted, token, onProgress) {
   for (let guard = 0; guard < 2000; guard++) {
     if (token !== state.token) throw new Error("已取消");
     const res = await invoke(channel, { path: info.path, offset, length: CHUNK_BYTES });
+    if (token !== state.token) throw new Error("Preview cancelled");
     const bytes = base64ToBytes(res.base64);
     total = Number(res.totalSize || offset + bytes.length);
     if (!bytes.length) break;
@@ -620,25 +748,30 @@ async function setupPdf(bytes, info, token, converted, extraBadge) {
   try {
     lib = await loadPdfJs();
   } catch (err) {
+    if (token !== state.token) return;
     renderErrorState(new Error("加载 PDF.js 失败：" + errorText(err)), info);
     return;
   }
   if (token !== state.token) return;
   showLoading("正在解析 PDF…");
-  let doc;
+  let doc, task;
   try {
     const baseUrl = new URL("./vendor/pdf/", import.meta.url).href;
-    const task = lib.getDocument({
+    task = lib.getDocument({
       data: bytes,
       cMapUrl: baseUrl + "cmaps/",
       cMapPacked: true,
       standardFontDataUrl: baseUrl + "standard_fonts/",
       isEvalSupported: false,
     });
+    state.pdfLoadingTask = task;
     doc = await task.promise;
   } catch (err) {
+    if (token !== state.token) return;
     renderErrorState(new Error("无法解析 PDF：" + errorText(err)), info);
     return;
+  } finally {
+    if (state.pdfLoadingTask === task) state.pdfLoadingTask = null;
   }
   if (token !== state.token) {
     void doc.destroy().catch(() => {});
@@ -1055,7 +1188,9 @@ function nextPdfMatch() {
 // ── Word (.docx) ─────────────────────────────────────────────────────────────
 
 async function openDocx(info, token) {
-  if (await detectLibreOffice()) {
+  const lo = await detectLibreOffice();
+  if (token !== state.token) return;
+  if (lo) {
     if (token !== state.token) return;
     showLoading("正在用 LibreOffice 转换 Word…", "首次打开需要几秒，之后会直接使用缓存");
     let conv = null;
@@ -1504,7 +1639,7 @@ async function openImage(info, token) {
   const img = document.createElement("img");
   img.src = data.dataUrl;
   img.alt = info.name;
-  img.addEventListener("error", () => renderErrorState(new Error("图片解码失败"), info), { once: true });
+  img.addEventListener("error", () => token === state.token && renderErrorState(new Error("图片解码失败"), info), { once: true });
   wrap.append(img);
   els.stage.append(wrap);
   state.image = { info };
@@ -1684,7 +1819,6 @@ function bindEvents() {
         if (typeof p !== "string" || !p.trim()) return;
         const requestId = typeof payload.requestId === "string" ? payload.requestId : "";
         if (requestId && requestId === state.lastRequestId) return;
-        if (normalizePath(p) === state.current?.path) return;
         if (requestId) state.lastRequestId = requestId;
         void openPath(p);
       });
@@ -1736,6 +1870,8 @@ async function init() {
   }
 
   const initial = initialSubject();
+  // A standby view can receive view:open before its appearance promise resolves.
+  if (state.activeTab) return;
   setFilesBarOpen(false);
   if (initial) await openPath(initial);
   else showStageEmpty(ICON_BOOK, "\u9009\u62e9\u6587\u6863", "\u4ece\u5de5\u4f5c\u533a\u4e2d\u9009\u62e9\u6587\u6863\u9884\u89c8\u3002", [{ label: "\u9009\u62e9\u6587\u6863", primary: true, onClick: () => setFilesBarOpen(true) }]);
@@ -1743,7 +1879,7 @@ async function init() {
 
 window.addEventListener("hashchange", () => {
   const p = initialSubject();
-  if (p && p !== state.current?.path) void openPath(p);
+  if (p) void openPath(p);
 });
 window.addEventListener("beforeunload", () => {
   for (const off of state.unsubs) {

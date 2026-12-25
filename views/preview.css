@@ -613,3 +613,25 @@ button { cursor: pointer; }
 .pv-docx-scroll { padding-top: 22px; }
 .pv-docx-zoom-stage { min-width: 0; }
 @media (max-width: 720px) { .pv-doc-meta { flex: 1 1 42%; } .pv-tools { flex-wrap: wrap; justify-content: flex-end; } .pv-badge:not(.pv-badge-accent) { max-width: 72px; overflow: hidden; } }
+
+/* Document tabs: only the selected document owns rendering resources. */
+
+.pv-document-tabs {
+  display: flex; flex: 0 0 auto; min-height: 32px; gap: 1px;
+  overflow-x: auto; overflow-y: hidden; background: var(--pv-panel);
+  border-bottom: 1px solid var(--pv-border); scrollbar-width: thin;
+}
+.pv-document-tab {
+  display: flex; min-width: 88px; max-width: 224px; flex: 0 1 auto;
+  align-items: center; color: var(--pv-muted); border-right: 1px solid var(--pv-border);
+  border-bottom: 2px solid transparent;
+}
+.pv-document-tab[data-active="true"] { color: var(--pv-text); border-bottom-color: var(--pv-accent-2); background: var(--pv-bg); }
+.pv-document-tab:hover { background: var(--pv-hover); }
+.pv-document-tab-label, .pv-document-tab-close { border: 0; background: transparent; color: inherit; }
+.pv-document-tab-label { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; text-align: left; height: 30px; padding: 0 5px 0 9px; gap: 5px; }
+.pv-document-tab-label span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-document-type { color: var(--pv-muted); font-size: 10px; font-weight: 600; }
+.pv-document-tab-close { flex: 0 0 auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 4px; margin-right: 4px; font-size: 17px; line-height: 1; }
+.pv-document-tab-close:hover { color: var(--pv-text); background: var(--pv-hover); }
+.pv-document-tabs:not([hidden]) + .pv-bar .pv-doc-name { display:none; }

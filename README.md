@@ -1,11 +1,17 @@
 # 文档预览（PI-Desktop 插件）
 
+## 0.2.4
+
+- 文档预览内部支持紧凑文件名标签：点击切换、独立关闭，同一路径不重复添加。切换时销毁上一份文档的渲染资源，仅保留阅读位置，返回时重新打开。
+- 标签页限定在当前本地会话；PI Desktop 0.25.1 原生 API 只支持静态视图，每个文档不能创建独立的原生顶层标签。仍可使用原生工作面板最大化、恢复和关闭。
+
+
 > **0.2.3 — 聊天文档链接联动**：当前本地项目中可预览的 Word、PDF、Excel、PPT 等文件链接直接打开独立文档预览。保留原生文件管理器内点击、外部链接及无法解析的路径的原有行为。右侧原生文件管理器是隔离视图，本插件不修改其内部标签。
 
 PI-Desktop 的只读文档预览插件，提供右侧工作面板里的独立 `文档预览` 视图。
 
 - 插件 ID：`io.github.zhanxuan01qaq.document-preview`
-- 版本：`0.2.1`
+- 版本：`0.2.4`
 - 仓库：<https://github.com/zhanxuan01QAQ/pi-desktop-document-preview>
 - 拆分自：[pi-desktop-overview-sidebar](https://github.com/zhanxuan01QAQ/pi-desktop-overview-sidebar) 0.3.0（原「会话概览侧栏 / 任务总览」中的 `preview` 视图与解析代码）
 - 配套插件：`任务总览`（`io.github.zhanxuan01qaq.overview-sidebar`，仓库 `pi-desktop-overview-sidebar`）负责从会话上下文触发打开文档；本插件也可以独立安装，直接从右侧工作面板的标签启动器打开，并在视图内浏览工作区文件。

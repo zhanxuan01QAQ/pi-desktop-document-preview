@@ -4,7 +4,7 @@
  */
 const OPEN_EVENT = "pi-document-preview:open";
 const READY_ATTR = "data-pi-document-preview-ready";
-const DOC_EXT = /\.(?:pdf|docx|doc|odt|rtf|pptx|xlsx|csv|tsv)$/i;
+const DOC_EXT = /\.(?:pdf|docx|doc|odt|rtf|pptx|xlsx|csv|tsv|md|markdown|txt|json|log|xml|yaml|yml|toml|ini|html|htm|js|mjs|cjs|ts|tsx|jsx|css|scss|less|py|java|c|h|cpp|hpp|cs|go|rs|rb|php|sh|ps1|bat|sql|png|jpg|jpeg|gif|webp|bmp|ico|svg)$/i;
 let disposed = true;
 let hostApi = null;
 let onOpenEvent = null;

@@ -1,5 +1,10 @@
 # 文档预览（PI-Desktop 插件）
 
+## 0.2.5
+
+- 内置只读文件树，按需通过 PI 的 fs.list 逐目录加载；打开文件后自动收起树。无需原生文件管理器。
+- Markdown 支持标题、列表、表格、代码、引用、预览/源码、目录、工作区内安全链接与有限本地图像。Markdown 采用离线 Marked 15.0.12（MIT），只构造固定安全 DOM 节点，不执行 HTML，不加载外链。
+
 ## 0.2.4
 
 - 文档预览内部支持紧凑文件名标签：点击切换、独立关闭，同一路径不重复添加。切换时销毁上一份文档的渲染资源，仅保留阅读位置，返回时重新打开。
@@ -11,7 +16,7 @@
 PI-Desktop 的只读文档预览插件，提供右侧工作面板里的独立 `文档预览` 视图。
 
 - 插件 ID：`io.github.zhanxuan01qaq.document-preview`
-- 版本：`0.2.4`
+- 版本：`0.2.5`
 - 仓库：<https://github.com/zhanxuan01QAQ/pi-desktop-document-preview>
 - 拆分自：[pi-desktop-overview-sidebar](https://github.com/zhanxuan01QAQ/pi-desktop-overview-sidebar) 0.3.0（原「会话概览侧栏 / 任务总览」中的 `preview` 视图与解析代码）
 - 配套插件：`任务总览`（`io.github.zhanxuan01qaq.overview-sidebar`，仓库 `pi-desktop-overview-sidebar`）负责从会话上下文触发打开文档；本插件也可以独立安装，直接从右侧工作面板的标签启动器打开，并在视图内浏览工作区文件。

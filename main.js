@@ -134,6 +134,7 @@ function kindOf(ext) {
   if (DOCX_EXTS.has(ext)) return "docx";
   if (LO_DOC_EXTS.has(ext)) return "lodoc";
   if (SPREADSHEET_EXTS.has(ext)) return "spreadsheet";
+  if (ext === "md" || ext === "markdown") return "markdown";
   if (TEXT_EXTS.has(ext)) return "text";
   if (IMAGE_EXTS.has(ext)) return "image";
   return "unsupported";
@@ -519,6 +520,59 @@ async function getWorkspaceListing(force) {
   }
 }
 
+// All directory and linked asset access stays within the local workspace, and
+// actual bytes are read exclusively through PI's existing fs.read permission.
+async function localWorkspaceEntry(rel, directory = false) {
+  const api = host();
+  const ws = await api.workspace.get();
+  if (!ws?.path || ws.remote) throw codeError("NO_LOCAL_WORKSPACE", "Local workspace required");
+  const root = path.resolve(ws.path);
+  const realRoot = fs.realpathSync(root);
+  const absolute = rel ? path.resolve(root, rel) : root;
+  if (!isInside(root, absolute)) throw codeError("PATH_OUTSIDE_WORKSPACE", "Path outside workspace");
+  const actual = fs.realpathSync(absolute);
+  if (!isInside(realRoot, actual)) throw codeError("PATH_OUTSIDE_WORKSPACE", "Path outside workspace");
+  const stat = fs.statSync(actual);
+  if (directory ? !stat.isDirectory() : !stat.isFile()) throw codeError("INVALID_PATH", "Unexpected file type");
+  if (rel && !directory) await api.fs.stat(rel);
+  const current = await api.workspace.get();
+  if (current?.remote || path.resolve(current?.path || ".") !== root) throw codeError("WORKSPACE_CHANGED", "Workspace changed");
+  return { api, ws, root };
+}
+
+async function listPreviewDirectory(input) {
+  const rel = input.path ? normalizeRelPath(input.path) : "";
+  const { api, ws } = await localWorkspaceEntry(rel, true);
+  if (typeof api.fs.list !== "function") throw codeError("UNSUPPORTED", "Directory listing is unavailable");
+  const entries = await api.fs.list(rel, { workspacePath: ws.path });
+  return {
+    workspace: { name: ws.name || baseName(ws.path) },
+    files: (Array.isArray(entries) ? entries : []).slice(0, 1000)
+      .filter(e => e && typeof e.path === "string" && typeof e.name === "string")
+      .map(e => ({ ...fileInfo(normalizeRelPath(e.path), e), directory: e.isDirectory === true })),
+    limited: Array.isArray(entries) && entries.length >= 1000,
+  };
+}
+
+async function resolveMarkdownReference(input, image = false) {
+  const source = normalizeRelPath(input.path);
+  if (!["md", "markdown"].includes(extOf(source))) throw codeError("INVALID_PATH", "Markdown source required");
+  let ref = typeof input.ref === "string" ? input.ref.trim() : "";
+  try { ref = decodeURIComponent(ref); } catch { throw codeError("INVALID_PATH", "Invalid reference"); }
+  if (!ref || ref.length > 4096 || /[\u0000-\u001f?#:]/.test(ref) ||
+      /^(?:[\\/]|[a-zA-Z][a-zA-Z0-9+.-]*:|~|@)/.test(ref))
+    throw codeError("INVALID_PATH", "Only relative workspace references");
+  const rel = normalizeRelPath((source.includes("/") ? source.slice(0,source.lastIndexOf("/")+1) : "") + ref);
+  const raster = new Set(["png","jpg","jpeg","gif","webp","bmp","ico"]);
+  if (image ? !raster.has(extOf(rel)) : !PREVIEW_EXTS.has(extOf(rel))) throw codeError("UNSUPPORTED", "Unsupported reference");
+  const origin = await localWorkspaceEntry(source);
+  const target = await localWorkspaceEntry(rel);
+  if (origin.root !== target.root) throw codeError("WORKSPACE_CHANGED", "Workspace changed");
+  if (!image) return { path: rel };
+  const { buffer } = await readAll(rel, 4 * 1024 * 1024);
+  return { dataUrl: `data:${MIME_BY_EXT[extOf(rel)]};base64,${buffer.toString("base64")}` };
+}
+
 async function handlePanelInvoke(channel, payload) {
   const input = payload && typeof payload === "object" ? payload : {};
   switch (channel) {
@@ -539,6 +593,8 @@ async function handlePanelInvoke(channel, payload) {
     }
     case "ovsPreview.meta": {
       const relPath = normalizeRelPath(input.path);
+      const ws = await host().workspace.get();
+      if (ws?.path && !ws.remote) await localWorkspaceEntry(relPath);
       const api = host();
       const st = await api.fs.stat(relPath);
       const info = fileInfo(relPath, st);
@@ -578,6 +634,9 @@ async function handlePanelInvoke(channel, payload) {
           : office.parseDelimitedBuffer(buffer, { ext: `.${ext}`, rowOffset, rowLimit, query });
       return { ...parsed, ...info };
     }
+    case "ovsPreview.listDirectory": return listPreviewDirectory(input);
+    case "ovsPreview.markdownLink": return resolveMarkdownReference(input);
+    case "ovsPreview.markdownImage": return resolveMarkdownReference(input, true);
     case "ovsPreview.text": {
       const relPath = normalizeRelPath(input.path);
       const api = host();
@@ -651,7 +710,7 @@ let linkRequestSerial = 0;
 async function openChatLink(input) {
   const request = ++linkRequestSerial;
   const api = host();
-  const supported = new Set(["pdf", "docx", "doc", "odt", "rtf", "pptx", "xlsx", "csv", "tsv"]);
+  const supported = PREVIEW_EXTS;
   try {
     const raw = typeof input.path === "string" ? input.path.trim().replace(/\\/g, "/") : "";
     if (!raw || raw.length > 4096 || /[\u0000-\u001f?#]/.test(raw) ||
@@ -693,7 +752,7 @@ async function onRendererCall(method, args) {
         location = "";
       }
     }
-    await revealOwnView(PREVIEW_VIEW_ID, location);
+    await revealOwnView(PREVIEW_VIEW_ID, location || "__pi_document_tree__");
     return { ok: true, path: location };
   }
   throw codeError("UNKNOWN_METHOD", `未知方法：${method}`);

@@ -635,3 +635,35 @@ button { cursor: pointer; }
 .pv-document-tab-close { flex: 0 0 auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 4px; margin-right: 4px; font-size: 17px; line-height: 1; }
 .pv-document-tab-close:hover { color: var(--pv-text); background: var(--pv-hover); }
 .pv-document-tabs:not([hidden]) + .pv-bar .pv-doc-name { display:none; }
+
+/* On-demand read-only workspace tree. */
+.pv-files-bar { max-height: min(44vh, 480px); }
+.pv-files-bar .pv-file-list { display:flex; flex-direction:column; gap:1px; overflow:auto; max-height: min(36vh, 400px); }
+.pv-tree-row { min-height:28px; width:100%; flex:0 0 auto; display:flex; align-items:center; text-align:left; gap:6px; padding-block:3px; border-radius:4px; }
+.pv-tree-chevron { width:12px; flex:0 0 12px; color:var(--pv-muted); }
+.pv-tree-folder { flex:0 0 17px; color:var(--pv-accent-2); font-size:19px; line-height:1; }
+.pv-tree-name { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pv-tree-hint { color:var(--pv-muted); font-size:11px; }
+.pv-tree-row .pv-file-ext { width:36px; min-width:36px; height:20px; font-size:9px; }
+.pv-md-layout { min-width:0; min-height:0; height:100%; width:100%; display:flex; flex-direction:column; position:relative; }
+.pv-md-bar { flex:0 0 auto; display:flex; align-items:center; gap:5px; background:var(--pv-panel); padding:5px 9px; border-bottom:1px solid var(--pv-border); }
+.pv-md-mode { background:transparent; color:var(--pv-muted); border:0; border-radius:5px; padding:4px 10px; }
+.pv-md-mode:hover,.pv-md-mode[data-active="true"] { color:var(--pv-text); background:var(--pv-hover); }
+.pv-md-scroll { flex:1 1 auto; overflow:auto; min-height:0; min-width:0; }
+.pv-md-page,.pv-md-source { box-sizing:border-box; width:100%; max-width:900px; margin:0 auto; padding:32px clamp(18px,5vw,52px) 64px; color:var(--pv-text); line-height:1.8; font-size:14px; overflow-wrap:anywhere; }
+.pv-md-page h1,.pv-md-page h2,.pv-md-page h3 { line-height:1.35; font-weight:650; margin:1.5em 0 .65em; color:var(--pv-text); }
+.pv-md-page h1:first-child{margin-top:0}.pv-md-page h1{font-size:2em}.pv-md-page h2{font-size:1.5em;padding-bottom:.42em;border-bottom:1px solid var(--pv-border)}.pv-md-page h3{font-size:1.2em}
+.pv-md-page p,.pv-md-page ul,.pv-md-page ol,.pv-md-page blockquote{margin:.65em 0 1em;}
+.pv-md-page ul,.pv-md-page ol{padding-left:1.65em}.pv-md-page li{margin:.25em 0}.pv-md-page li input{margin-right:6px;accent-color:var(--pv-accent-2);}
+.pv-md-page blockquote{padding:4px 14px;border-left:3px solid var(--pv-border-strong);color:var(--pv-text-2);background:var(--pv-hover);}
+.pv-md-page code,.pv-md-source{font-family:var(--pv-mono);font-size:.9em}.pv-md-page :not(pre)>code{padding:2px 4px;background:var(--pv-panel-2);border-radius:4px;}
+.pv-md-code{background:var(--pv-panel-2);border:1px solid var(--pv-border);border-radius:8px;overflow:hidden;margin:1em 0;}
+.pv-md-code-lang{color:var(--pv-muted);font-size:11px;padding:6px 12px;border-bottom:1px solid var(--pv-border);}
+.pv-md-code pre{padding:12px;margin:0;overflow:auto;line-height:1.6;white-space:pre;}
+.pv-md-table{max-width:100%;overflow:auto;margin:1em 0;}.pv-md-table table{border-collapse:collapse;min-width:100%;}.pv-md-table th,.pv-md-table td{border:1px solid var(--pv-border-strong);padding:7px 11px;text-align:left;}.pv-md-table th{background:var(--pv-panel-2);}
+.pv-md-link,.pv-md-external {background:none;border:0;padding:0;text-decoration:underline;color:var(--pv-accent-2);font:inherit;}.pv-md-external{cursor:text;}
+.pv-md-image{max-width:100%;height:auto;display:block;margin:12px auto;}.pv-md-image-placeholder,.pv-md-raw,.pv-md-notice{color:var(--pv-muted);}
+.pv-md-page hr{border:0;border-top:1px solid var(--pv-border);margin:1.5em 0;}
+.pv-md-toc{position:absolute;z-index:4;top:39px;right:8px;max-height:50%;max-width:min(90%,340px);overflow:auto;min-width:160px;border:1px solid var(--pv-border);background:var(--pv-panel);border-radius:6px;box-shadow:var(--pv-shadow);padding:8px;}
+.pv-md-toc-item{display:block;width:100%;border:0;background:none;text-align:left;color:var(--pv-text-2);padding:5px;line-height:1.4;overflow-wrap:anywhere;}.pv-md-toc-item:hover{background:var(--pv-hover);}
+.pv-md-source{white-space:pre-wrap;font-size:13px;line-height:1.6;}

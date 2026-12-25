@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.zhanxuan01qaq.document-preview",
   "name": "文档预览",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "main": "main.js",
   "author": "zhanxuan01QAQ",
   "license": "MIT",
@@ -37,8 +37,8 @@
     "文件列表",
     "工作区文件"
   ],
-  "description": "PI-Desktop 右侧只读文档预览，点击当前本地工作区聊天中的 Word/PDF/Excel 等文档链接直接预览；支持独立文件选择、原稿白纸分页、适应宽度、缩放和原生面板最大化。",
-  "safetyNotes": "仅在真实用户点击当前可见会话的文档链接时调用本插件入口。路径经过当前本地工作区、扩展名、fs.stat 和 realpath 边界校验，失败保留原生打开行为。不劫持网页、下载、修饰键或远程会话。独立预览只读，不上传文件；保持现有权限。",
+  "description": "PI-Desktop 的独立只读文件树与文档预览，支持 Markdown、Word、PDF、Excel、文本和图片，文件名标签按会话隔离，文档渲染按需加载。",
+  "safetyNotes": "仅已授权本地工作区；按需逐目录读取，链接与内联图片执行路径及 realpath 边界检查。Markdown 不执行原始 HTML，不加载远程图片；无网络、无文件写入、不增加权限。",
   "renderer": "renderer/preview.mjs",
   "rendererActions": [
     "plugin.call"
@@ -76,14 +76,14 @@
   "i18n": {
     "en": {
       "name": "Document Preview",
-      "description": "Read-only document preview in PI-Desktop's right WorkPanel. Clicking supported document links in the current local chat opens the dedicated preview directly. Lazy workspace picker, Word/PDF white-page layout, fit-width and zoom, native maximize.",
-      "safetyNotes": "Only trusted clicks on supported local document anchors in the visible chat trigger the existing openPreview method. Main validates the current workspace, extension, host fs.stat and realpath containment before opening; otherwise the native link is restored. No interception of web URLs, downloads, modifier clicks or remote sessions. Read-only preview, no network or upload; existing permissions unchanged."
+      "description": "Independent read-only workspace file tree and multi-tab document preview. Markdown, Word, PDF, Excel, text and images; load directories and document rendering on demand.",
+      "safetyNotes": "Local workspace only; on-demand directory listings, workspace and realpath checks for links and inline raster images. Markdown does not execute raw HTML or fetch external URLs. No network, file writes or new permissions."
     },
     "zh-CN": {
       "name": "文档预览",
-      "description": "PI-Desktop 右侧只读文档预览，点击当前本地工作区聊天中的 Word/PDF/Excel 等文档链接直接预览；支持独立文件选择、原稿白纸分页、适应宽度、缩放和原生面板最大化。",
-      "safetyNotes": "仅在真实用户点击当前可见会话的文档链接时调用本插件入口。路径经过当前本地工作区、扩展名、fs.stat 和 realpath 边界校验，失败保留原生打开行为。不劫持网页、下载、修饰键或远程会话。独立预览只读，不上传文件；保持现有权限。"
+      "description": "PI-Desktop 的独立只读文件树与文档预览，支持 Markdown、Word、PDF、Excel、文本和图片，文件名标签按会话隔离，文档渲染按需加载。",
+      "safetyNotes": "仅已授权本地工作区；按需逐目录读取，链接与内联图片执行路径及 realpath 边界检查。Markdown 不执行原始 HTML，不加载远程图片；无网络、无文件写入、不增加权限。"
     }
   },
-  "changelog": "0.2.4: compact per-document internal tabs with dedupe, close, position restoration and one live renderer; local conversation-scoped view. Host 0.25.1 cannot expose per-file native WorkPanel tabs.\n0.2.3: route trusted chat document clicks into dedicated preview; strict current workspace validation, native fallback, no permission expansion.\n0.2.2: document-first view; collapsed picker and lazy file scan; restore DOCX page dimensions/margins and distinct white pages; actual zoom with fit-width reset; native maximize/restore.\\n0.2.1 — 性能专项优化（不改视觉 / 交互 / 功能）：PDF 阅读器改为有界页面缓存，滚动时释放远处页面 Canvas（width/height 归零）与文本层，保持可见页渲染；ResizeObserver 用 rAF 合并；滚动可见页 / 当前页定位改为二分查找，减少布局读取；页面文本缓存上限 120；窗口隐藏时取消在途渲染与 rAF、暂停加载动画，恢复可见时补渲染；切换文档 / 关闭视图时取消渲染任务、TextLayer、ResizeObserver、滚动 rAF，释放 Canvas / 图片资源并销毁 PDF.js 文档 / Worker；工作区列表改为单次 glob + 并发 stat，并增加 4 秒 / 最多 4 项主进程缓存与 single-flight（刷新强制重扫），卸载时清空。实测（Chrome headless 模拟宿主，60 页 PDF）：滚动后 Canvas 像素 1.157 亿 → 193 万（约 -98%），隐藏滚动 CPU 695.5ms → 57.1ms（约 -92%），视图重载二次后的宿主扫描 glob/stat 由 2/10 降到 0/1；空闲 CPU / rAF / IPC 保持为 0，连续切换 12 次 Worker/Blob/Canvas 归零。 0.2.0 — 恢复内置工作区文件列表：视图内列出当前工作区可预览文件（筛选 / 刷新 / 当前文件高亮），点击文件名直接预览，空状态不再引导去宿主文件管理器（修复宿主文件管理器提示「请先打开一个项目」的问题）；新增 ovsPreview.list 只读通道；视图 id 由 preview 改为 document-preview，避免与旧版会话概览侧栏 0.2.0 的 preview 视图冲突；渲染层去掉「打开文件管理器」命令队列轮询，只保留跨插件打开事件监听。"
+  "changelog": "0.2.5: Markdown GFM preview and source toggle; local-only images and links with workspace checks; on-demand read-only file tree powered by fs.list; supported local chat links route directly.\n0.2.4: compact per-document internal tabs with dedupe, close, position restoration and one live renderer; local conversation-scoped view. Host 0.25.1 cannot expose per-file native WorkPanel tabs.\n0.2.3: route trusted chat document clicks into dedicated preview; strict current workspace validation, native fallback, no permission expansion.\n0.2.2: document-first view; collapsed picker and lazy file scan; restore DOCX page dimensions/margins and distinct white pages; actual zoom with fit-width reset; native maximize/restore.\\n0.2.1 — 性能专项优化（不改视觉 / 交互 / 功能）：PDF 阅读器改为有界页面缓存，滚动时释放远处页面 Canvas（width/height 归零）与文本层，保持可见页渲染；ResizeObserver 用 rAF 合并；滚动可见页 / 当前页定位改为二分查找，减少布局读取；页面文本缓存上限 120；窗口隐藏时取消在途渲染与 rAF、暂停加载动画，恢复可见时补渲染；切换文档 / 关闭视图时取消渲染任务、TextLayer、ResizeObserver、滚动 rAF，释放 Canvas / 图片资源并销毁 PDF.js 文档 / Worker；工作区列表改为单次 glob + 并发 stat，并增加 4 秒 / 最多 4 项主进程缓存与 single-flight（刷新强制重扫），卸载时清空。实测（Chrome headless 模拟宿主，60 页 PDF）：滚动后 Canvas 像素 1.157 亿 → 193 万（约 -98%），隐藏滚动 CPU 695.5ms → 57.1ms（约 -92%），视图重载二次后的宿主扫描 glob/stat 由 2/10 降到 0/1；空闲 CPU / rAF / IPC 保持为 0，连续切换 12 次 Worker/Blob/Canvas 归零。 0.2.0 — 恢复内置工作区文件列表：视图内列出当前工作区可预览文件（筛选 / 刷新 / 当前文件高亮），点击文件名直接预览，空状态不再引导去宿主文件管理器（修复宿主文件管理器提示「请先打开一个项目」的问题）；新增 ovsPreview.list 只读通道；视图 id 由 preview 改为 document-preview，避免与旧版会话概览侧栏 0.2.0 的 preview 视图冲突；渲染层去掉「打开文件管理器」命令队列轮询，只保留跨插件打开事件监听。"
 }

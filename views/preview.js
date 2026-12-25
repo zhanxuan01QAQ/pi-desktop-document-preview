@@ -65,6 +65,10 @@ const state = {
   fileFilter: "",
   filesBarOpen: false,
   filesLoaded: false,
+  directoryCache: new Map(),
+  expandedDirs: new Set(),
+  directoryRequests: new Map(),
+  treeGeneration: 0,
   current: null,
   tabs: [],
   activeTab: null,
@@ -78,6 +82,7 @@ const state = {
   docx: null,
   sheet: null,
   text: null,
+  markdown: null,
   searchTimer: 0,
   scrollRaf: 0,
   resizeObserver: null,
@@ -368,6 +373,8 @@ function destroyState() {
   state.sheet = null;
   state.docx = null;
   state.text = null;
+  if (state.markdown) for (const img of state.markdown.page.querySelectorAll("img")) img.removeAttribute("src");
+  state.markdown = null;
   destroySearchMarks();
 }
 
@@ -405,73 +412,79 @@ function clearSearch() {
 
 // ── 工作区文件列表 ───────────────────────────────────────────────────────────
 
-async function loadFiles(showErrors = false) {
-  try {
-    const res = await invoke("ovsPreview.list", { force: !!showErrors });
-    state.files = Array.isArray(res?.files) ? res.files : [];
-    state.workspace = res?.workspace || null;
-    state.filesLoaded = true;
-    renderFileList();
-    if (showErrors) toast(`已刷新：${state.files.length} 个文档`);
-  } catch (err) {
-    state.files = [];
-    state.workspace = null;
-    renderFileList();
-    if (showErrors) toast("读取工作区文件失败：" + errorText(err));
-  }
+async function loadDirectory(dir = "", force = false) {
+  if (!force && state.directoryCache.has(dir)) return;
+  if (state.directoryRequests.has(dir)) return state.directoryRequests.get(dir);
+  const generation = state.treeGeneration;
+  const work = (async () => {
+    try {
+      const res = await invoke("ovsPreview.listDirectory", { path: dir });
+      if (generation !== state.treeGeneration) return;
+      const files = Array.isArray(res?.files) ? res.files : [];
+      state.directoryCache.set(dir, { files, limited: !!res?.limited });
+      if (!dir) { state.files = files; state.workspace = res.workspace || null; state.filesLoaded = true; }
+    } catch (err) {
+      if (generation !== state.treeGeneration) return;
+      state.directoryCache.set(dir, { files: [], error: errorText(err) });
+      if (!dir) { state.files = []; state.workspace = null; state.filesLoaded = false; }
+    } finally {
+      if (generation === state.treeGeneration) { state.directoryRequests.delete(dir); renderFileList(); }
+    }
+  })();
+  state.directoryRequests.set(dir,work); renderFileList();
+  return work;
 }
-
+async function loadFiles(force=false) {
+  if (force) { state.treeGeneration++; state.directoryCache.clear();state.directoryRequests.clear();state.expandedDirs.clear();state.filesLoaded=false; }
+  await loadDirectory("",force);
+}
 function renderFileList() {
   const q = state.fileFilter.trim().toLowerCase();
-  const items = q
-    ? state.files.filter((f) => f.path.toLowerCase().includes(q) || f.name.toLowerCase().includes(q))
-    : state.files;
-  els.fileCount.textContent = String(items.length);
-  if (state.workspace?.name) {
-    els.filesWorkspace.textContent = state.workspace.remote ? `${state.workspace.name} · 远程只读` : state.workspace.name;
-    els.filesWorkspace.title = state.workspace.remote ? "远程工作区仅支持只读预览" : state.workspace.name;
-  } else {
-    els.filesWorkspace.textContent = "未打开工作区";
-    els.filesWorkspace.title = "当前会话没有关联本地工作区";
-  }
+  els.fileCount.textContent = String(state.files.length);
+  els.filesWorkspace.textContent = state.workspace?.name || "工作区";
   els.filesWorkspace.hidden = false;
-  els.fileList.replaceChildren();
-  if (!items.length) {
-    const empty = state.files.length
-      ? "没有匹配的文档"
-      : !state.workspace
-        ? "尚未打开工作区：请先在 PI-Desktop 打开项目，然后点击上方刷新按钮。"
-        : "工作区里没有可预览的文档（支持 PDF / Word / Excel / CSV / 文本 / 图片）";
-    els.fileList.append(el("div", "pv-file-empty", empty));
-    return;
-  }
   const frag = document.createDocumentFragment();
-  for (const f of items) {
-    const btn = el("button", "pv-file-item");
-    btn.type = "button";
-    btn.setAttribute("role", "option");
-    btn.setAttribute("aria-selected", state.current?.path === f.path ? "true" : "false");
-    btn.dataset.active = state.current?.path === f.path ? "true" : "false";
-    btn.title = f.path;
-    const ext = el("span", "pv-file-ext", (f.ext || "?").toUpperCase().slice(0, 4));
-    ext.dataset.kind = f.kind || "text";
-    const main = el("span", "pv-file-main");
-    const name = el("span", "pv-file-name", f.name);
-    const dir = el("span", "pv-file-dir", f.dir ? `${f.dir} · ${formatSize(f.size)}` : formatSize(f.size));
-    main.append(name, dir);
-    btn.append(ext, main);
-    btn.addEventListener("click", () => void openPath(f.path));
-    frag.append(btn);
+  function renderDir(dir, depth) {
+    if (depth > 24) return;
+    const entry = state.directoryCache.get(dir);
+    if (state.directoryRequests.has(dir) || !entry) {
+      frag.append(el("div","pv-file-empty","加载中…")); return;
+    }
+    if (entry.error) { frag.append(el("div","pv-file-empty",entry.error)); return; }
+    const items = entry.files.filter(f => !q || f.directory || f.path.toLowerCase().includes(q));
+    const sorted = [...items].sort((a,b) => Number(!!b.directory)-Number(!!a.directory) || a.name.localeCompare(b.name,undefined,{numeric:true}));
+    for(const f of sorted) {
+      const btn=el("button","pv-file-item pv-tree-row");
+      btn.type="button";btn.title=f.path;btn.style.paddingInlineStart=(8+depth*14)+"px";
+      const active=state.current?.path===f.path;
+      btn.dataset.active=String(active);
+      btn.setAttribute("aria-selected",String(active));
+      if(f.directory) {
+        const expanded=state.expandedDirs.has(f.path);
+        btn.setAttribute("aria-expanded",String(expanded));
+        btn.append(el("span","pv-tree-chevron",expanded?"▾":"▸"),el("span","pv-tree-folder","▱"),el("span","pv-tree-name",f.name));
+        btn.addEventListener("click",()=>{if(state.expandedDirs.has(f.path))state.expandedDirs.delete(f.path);else{state.expandedDirs.add(f.path);void loadDirectory(f.path);}renderFileList();});
+      }else{
+        const ext=el("span","pv-file-ext",(f.ext||"FILE").toUpperCase().slice(0,5));ext.dataset.kind=f.kind||"text";
+        btn.append(ext,el("span","pv-tree-name",f.name));
+        if(f.kind==="unsupported")btn.append(el("span","pv-tree-hint","不支持"));
+        btn.addEventListener("click",()=>void openPath(f.path));
+      }
+      frag.append(btn);
+      if(f.directory&&state.expandedDirs.has(f.path))renderDir(f.path,depth+1);
+    }
+    if(!sorted.length)frag.append(el("div","pv-file-empty",q?"没有匹配文件":"空目录"));
+    if(entry.limited)frag.append(el("div","pv-file-empty","目录较大，仅显示前 1000 项"));
   }
-  els.fileList.append(frag);
+  renderDir("",0);
+  els.fileList.replaceChildren(frag);
 }
-
 function setFilesBarOpen(open) {
   state.filesBarOpen = !!open;
   els.filesBar.hidden = !state.filesBarOpen;
   els.filesToggle.dataset.active = state.filesBarOpen ? "true" : "false";
   els.filesToggle.setAttribute("aria-pressed", state.filesBarOpen ? "true" : "false");
-  if (state.filesBarOpen && !state.filesLoaded) void loadFiles().then(() => { if (!state.current && state.filesBarOpen) showStartState(); });
+  if (state.filesBarOpen && !state.filesLoaded) void loadFiles().then(() => { if (!state.activeTab && state.filesBarOpen) showChooseDocument(); });
 }
 
 function showStartState() {
@@ -502,7 +515,7 @@ function showStartState() {
 
 async function refreshFiles() {
   await loadFiles(true);
-  if (!state.current) showStartState();
+  if (!state.activeTab) showChooseDocument();
 }
 
 // ── 打开文档 ─────────────────────────────────────────────────────────────────
@@ -516,7 +529,7 @@ function normalizePath(p) {
 
 // A tab owns path and scalar reading position only. Switching always destroys the old renderer.
 function currentScroller() {
-  return state.pdf?.scroller || state.docx?.scroll ||
+  return state.pdf?.scroller || state.docx?.scroll || state.markdown?.scroll ||
     els.stage.querySelector(".pv-sheet-wrap, .pv-text-scroll, .pv-image-wrap");
 }
 
@@ -532,6 +545,7 @@ function saveTabPosition() {
     ...(p ? { kind: "pdf", fit: p.fitWidth, zoom: p.zoom, page: p.currentPage,
       pageOffset: (scroller?.scrollTop || 0) - pdfPageTop(p, p.currentPage) }
       : d ? { kind: "docx", fit: d.fitWidth, zoom: d.zoom }
+      : state.markdown ? { kind: "markdown", mode: state.markdown.mode }
       : sheet ? { kind: "sheet", sheetIndex: sheet.sheetIndex, rowOffset: sheet.rowOffset }
       : {}),
   };
@@ -543,6 +557,7 @@ async function restoreTabPosition(tab, token) {
   const p = state.pdf, d = state.docx, sheet = state.sheet;
   if (pos.kind === "pdf" && p && !pos.fit) setPdfZoom(pos.zoom);
   if (pos.kind === "docx" && d && !pos.fit) setDocxZoom(pos.zoom);
+  if (pos.kind === "markdown" && state.markdown) state.markdown.setMode(pos.mode);
   if (pos.kind === "sheet" && sheet && (pos.sheetIndex || pos.rowOffset)) {
     sheet.sheetIndex = pos.sheetIndex;
     sheet.rowOffset = pos.rowOffset;
@@ -617,6 +632,7 @@ async function closeDocumentTab(tab) {
 async function openPath(rawPath) {
   const p = normalizePath(rawPath);
   if (!p) return;
+  if (p === "__pi_document_tree__") { setFilesBarOpen(true); if (!state.activeTab) showChooseDocument(); return; }
   let tab = state.tabs.find(t => t.path === p);
   if (!tab) {
     tab = { path: p, position: null };
@@ -672,6 +688,9 @@ async function renderByKind(info, token) {
       return;
     case "spreadsheet":
       await openSpreadsheet(info, token);
+      return;
+    case "markdown":
+      await openMarkdown(info, token);
       return;
     case "text":
       await openText(info, token);
@@ -1573,6 +1592,28 @@ function renderSheetFooter() {
 
 // ── 文本 / 代码 ──────────────────────────────────────────────────────────────
 
+async function openMarkdown(info, token) {
+  showLoading("Loading Markdown…");
+  const [data, module] = await Promise.all([invoke("ovsPreview.text", { path: info.path }), import("./markdown.mjs")]);
+  if (token !== state.token) return;
+  const markdown = module.createMarkdownView(data.text || "", info, {
+    active: () => token === state.token,
+    openLink: async ref => {
+      try {
+        const target = await invoke("ovsPreview.markdownLink", { path: info.path, ref });
+        if (token === state.token && target?.path) void openPath(target.path);
+      } catch (err) { if (token === state.token) toast(errorText(err)); }
+    },
+    image: async ref => (await invoke("ovsPreview.markdownImage", { path: info.path, ref }))?.dataUrl,
+  });
+  state.markdown = markdown;
+  hideStateView();
+  els.stage.querySelectorAll(":scope > :not(#stateView)").forEach(n => n.remove());
+  els.stage.append(markdown.outer);
+  if (data.truncated) markdown.page.prepend(el("div","pv-md-notice","文档较大，仅预览前 512 KiB"));
+  void markdown.loadImages();
+}
+
 async function openText(info, token) {
   showLoading("正在读取文本…");
   let data;
@@ -1874,7 +1915,7 @@ async function init() {
   if (state.activeTab) return;
   setFilesBarOpen(false);
   if (initial) await openPath(initial);
-  else showStageEmpty(ICON_BOOK, "\u9009\u62e9\u6587\u6863", "\u4ece\u5de5\u4f5c\u533a\u4e2d\u9009\u62e9\u6587\u6863\u9884\u89c8\u3002", [{ label: "\u9009\u62e9\u6587\u6863", primary: true, onClick: () => setFilesBarOpen(true) }]);
+  else { setFilesBarOpen(true); showStageEmpty(ICON_BOOK, "\u9009\u62e9\u6587\u6863", "\u4ece\u5de5\u4f5c\u533a\u4e2d\u9009\u62e9\u6587\u6863\u9884\u89c8\u3002", [{ label: "\u9009\u62e9\u6587\u6863", primary: true, onClick: () => setFilesBarOpen(true) }]); }
 }
 
 window.addEventListener("hashchange", () => {

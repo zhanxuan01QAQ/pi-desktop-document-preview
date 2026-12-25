@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>文档预览</title>
+  <link rel="stylesheet" href="./preview.css" />
+</head>
+<body>
+  <header class="pv-bar">
+    <div class="pv-doc-meta">
+      <span class="pv-doc-name" id="docName">文档预览</span>
+      <span class="pv-badge" id="docBadge" hidden></span>
+      <span class="pv-badge" id="docSize" hidden></span>
+      <span class="pv-badge pv-badge-accent" id="loBadge" hidden title="由 LibreOffice Headless 转换的临时 PDF 高保真预览（按文件版本缓存，不修改原文件）">LO → PDF</span>
+    </div>
+    <div class="pv-tools">
+      <div class="pv-search" id="searchWrap" hidden>
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm10 17l-4.35-4.35"/></svg>
+        <input type="text" id="searchInput" placeholder="搜索…" autocomplete="off" spellcheck="false" />
+        <span class="pv-search-info" id="searchInfo"></span>
+        <button type="button" class="pv-icon-btn pv-icon-btn-xs" id="searchClear" title="清除搜索" aria-label="清除搜索">
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <button type="button" class="pv-icon-btn" id="pagePrev" title="上一页" aria-label="上一页" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+      <span class="pv-page-info" id="pageInfo" hidden>1 / 1</span>
+      <button type="button" class="pv-icon-btn" id="pageNext" title="下一页" aria-label="下一页" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+      <div class="pv-zoom" id="zoomPill" hidden>
+        <button type="button" id="zoomOut" title="缩小" aria-label="缩小">−</button>
+        <button type="button" id="zoomReset" title="点击重置为适应宽度">100%</button>
+        <button type="button" id="zoomIn" title="放大" aria-label="放大">+</button>
+      </div>
+      <button type="button" class="pv-icon-btn" id="outlineBtn" title="显示/隐藏大纲" aria-label="显示或隐藏大纲" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h11M4 12h11M4 17h11M19 7h1M19 12h1M19 17h1"/></svg>
+      </button>
+      <span class="pv-sep" aria-hidden="true"></span>
+      <button type="button" class="pv-icon-btn" id="externalBtn" title="用系统默认程序打开" aria-label="用系统默认程序打开">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 14L20 4M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg>
+      </button>
+      <button type="button" class="pv-icon-btn" id="revealBtn" title="在文件管理器中显示" aria-label="在文件管理器中显示">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H5l-2 7V7zm2 3h16l-2 9H3l2-9z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="pv-stage" id="stage">
+    <div class="pv-state" id="stateView"></div>
+  </main>
+
+  <footer class="pv-footer" id="sheetFooter" hidden>
+    <div class="pv-sheet-tabs" id="sheetTabs" role="tablist" aria-label="工作表"></div>
+    <div class="pv-footer-right">
+      <span class="pv-badge" id="columnsInfo" hidden></span>
+      <span class="pv-badge" id="rowsInfo"></span>
+      <button type="button" class="pv-icon-btn" id="rowsPrev" title="上一页" aria-label="上一页" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+      <button type="button" class="pv-icon-btn" id="rowsNext" title="下一页" aria-label="下一页" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+  </footer>
+
+  <div class="pv-toast" id="toast" role="status" hidden></div>
+  <script src="./vendor/office-vendor.js"></script>
+  <script type="module" src="./preview.js"></script>
+</body>
+</html>

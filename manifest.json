@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.zhanxuan01qaq.document-preview",
+  "name": "文档预览",
+  "version": "0.1.0",
+  "main": "main.js",
+  "author": "zhanxuan01QAQ",
+  "license": "MIT",
+  "homepage": "https://github.com/zhanxuan01QAQ/pi-desktop-document-preview",
+  "repository": "https://github.com/zhanxuan01QAQ/pi-desktop-document-preview.git",
+  "engines": {
+    "piDesktop": ">=0.25.0"
+  },
+  "activationEvents": ["onStartup"],
+  "categories": ["desktop-system", "productivity"],
+  "keywords": ["preview", "pdf", "docx", "excel", "csv", "tsv", "libreoffice", "文档预览", "PDF", "Word", "Excel", "PDF.js", "docx-preview"],
+  "description": "PI-Desktop 右侧工作面板的只读「文档预览」插件。PDF 用 PDF.js 渲染（连续滚动分页 / 缩放 / 搜索跳页 / 文本选择）；Word (.docx) 优先用本机 LibreOffice Headless 转临时 PDF（按文件版本缓存，不改原文件）再走 PDF.js，未安装或失败时回退 docx-preview；Excel / CSV / TSV 原生表格（工作表切换 / 搜索 / 分页）；文本代码与图片只读预览。文档预览不自带文件列表：由配套插件「任务总览」通过跨插件事件传入工作区相对路径，或在右侧工作面板的标签启动器直接打开。",
+  "safetyNotes": "渲染层：只监听窗口事件 pi-document-preview:open（由任务总览渲染层在用户点击文件名 / 文档预览快捷入口时派发），调用本插件主进程的 openPreview 打开自己的 view；另轮询本插件主进程命令队列，仅用于执行预览视图里的「打开文件管理器」按钮（切到宿主已有的文件 / 文件管理器工作面板标签）。不读取 DOM 会话内容、不联网、不读取供应商密钥、不发模型请求。主进程：应「文档预览」视图请求，经由受 manifest.fs 读取范围（**/*）约束的 pi.fs 接口只读访问工作区文件，不解锁写入 / 删除；表格解析在工作区外的纯计算完成；如果本机安装了 LibreOffice，会在用户打开受支持的 Word / 演示文档时调用 soffice --headless 把文档转为临时 PDF，仅写入系统临时目录（pi-document-preview），按文件路径 + 大小 + 修改时间缓存、最多保留 20 份，不修改原始文件；不会上传任何内容。视图：隔离页面，只通过 window.pluginBridge 调用本插件的 ovsPreview.* 通道；PDF.js、docx-preview 与字体 / CMap 资源全部随插件本地打包，不访问网络。卸载时移除渲染层事件监听、命令轮询与注入标记。",
+  "renderer": "renderer/preview.mjs",
+  "rendererActions": ["plugin.call"],
+  "rendererCallMethods": ["openPreview", "pollCommands"],
+  "permissions": ["renderer.extension", "ui.view", "fs.read"],
+  "fs": {
+    "read": {
+      "scope": ["**/*"]
+    }
+  },
+  "contributes": {
+    "views": [
+      {
+        "id": "preview",
+        "title": { "en": "Document Preview", "zh-CN": "文档预览" },
+        "icon": "book",
+        "entry": "views/preview.html",
+        "order": 20
+      }
+    ]
+  },
+  "i18n": {
+    "en": {
+      "name": "Document Preview",
+      "description": "Read-only Document Preview plugin for PI-Desktop's right work panel. PDF via PDF.js (continuous pages / zoom / search jump / text selection); Word (.docx) is converted to a cached temporary PDF by local LibreOffice Headless first (cached per file version, originals untouched) and viewed in PDF.js, falling back to docx-preview when LibreOffice is absent or conversion fails; Excel / CSV / TSV native tables (sheets / search / paging); read-only text/code and image previews. It ships no file list: a workspace-relative path arrives from the companion Task Overview plugin via a cross-plugin event, or the view can be opened from the work-panel launcher.",
+      "safetyNotes": "Renderer: listens only for the window event pi-document-preview:open (dispatched by the Task Overview renderer when the user clicks a filename / Document Preview shortcut) and calls this plugin's openPreview; it also polls this plugin's command queue only to handle the view's Open File Manager button (switches to the host's existing File Manager work-panel tab). It does not read DOM session content, use the network, read provider secrets, or send model requests. Main process: on request from the Document Preview view it reads workspace files through pi.fs within manifest.fs read scope (**/*), read-only; spreadsheet parsing is pure computation; if LibreOffice is installed, opening a supported Word/presentation document runs soffice --headless to convert it to a temporary PDF written only to the OS temp directory (pi-document-preview), cached by path+size+mtime with at most 20 files; originals are never modified and nothing is uploaded. View: sandboxed page calling only this plugin's ovsPreview.* channels via window.pluginBridge; PDF.js, docx-preview and fonts/CMaps are bundled locally with no network access. Unload removes the renderer listener, command polling and injected marker."
+    },
+    "zh-CN": {
+      "name": "文档预览",
+      "description": "PI-Desktop 右侧工作面板的只读「文档预览」插件。PDF 用 PDF.js 渲染（连续滚动分页 / 缩放 / 搜索跳页 / 文本选择）；Word (.docx) 优先用本机 LibreOffice Headless 转临时 PDF（按文件版本缓存，不改原文件）再走 PDF.js，未安装或失败时回退 docx-preview；Excel / CSV / TSV 原生表格（工作表切换 / 搜索 / 分页）；文本代码与图片只读预览。文档预览不自带文件列表：由配套插件「任务总览」通过跨插件事件传入工作区相对路径，或在右侧工作面板的标签启动器直接打开。",
+      "safetyNotes": "渲染层：只监听窗口事件 pi-document-preview:open（由任务总览渲染层在用户点击文件名 / 文档预览快捷入口时派发），调用本插件主进程的 openPreview 打开自己的 view；另轮询本插件主进程命令队列，仅用于执行预览视图里的「打开文件管理器」按钮（切到宿主已有的文件 / 文件管理器工作面板标签）。不读取 DOM 会话内容、不联网、不读取供应商密钥、不发模型请求。主进程：应「文档预览」视图请求，经由受 manifest.fs 读取范围（**/*）约束的 pi.fs 接口只读访问工作区文件，不解锁写入 / 删除；表格解析在工作区外的纯计算完成；如果本机安装了 LibreOffice，会在用户打开受支持的 Word / 演示文档时调用 soffice --headless 把文档转为临时 PDF，仅写入系统临时目录（pi-document-preview），按文件路径 + 大小 + 修改时间缓存、最多 20 份，不修改原始文件；不会上传任何内容。视图：隔离页面，只通过 window.pluginBridge 调用本插件的 ovsPreview.* 通道；PDF.js、docx-preview 与字体 / CMap 资源全部随插件本地打包，不访问网络。卸载时移除渲染层事件监听、命令轮询与注入标记。"
+    }
+  },
+  "changelog": "0.1.0 — 从「会话概览侧栏 / 任务总览」插件 0.3.0 拆分为独立仓库与独立插件：① 保留全部只读预览能力——PDF.js（连续滚动 / 缩放 / 搜索跳页 / 文本选择）、Word 优先 LibreOffice Headless → 临时 PDF（按文件版本缓存、不改原文件）并回退 docx-preview、.doc/.odt/.rtf/.pptx 仅 LibreOffice、Excel / CSV / TSV 原生表格、文本代码与图片；② 不再注册自建文件列表，由任务总览通过跨插件事件 pi-document-preview:open 传入工作区相对路径打开对应文档；③ 自带轻量渲染层：接收该事件调用 openPreview，并处理预览视图「打开文件管理器」按钮；未安装任务总览时也能从右侧工作面板的标签启动器直接打开视图；④ 仅申请 renderer.extension、ui.view、fs.read（**/* 只读），不申请写权限、不联网。"
+}
